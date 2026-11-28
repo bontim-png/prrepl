@@ -157,3 +157,5 @@ summary = [
 SUMMARY.write_text("\n".join(summary) + "\n", encoding="utf-8")
 print("\n".join(summary))
 print(f"Created {OUT.name}")
+
+# Export builder updated to trigger the import build workflow.
