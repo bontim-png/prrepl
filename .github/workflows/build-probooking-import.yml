@@ -1,0 +1,60 @@
+name: Build Pro-Booking Import File
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/probooking-prospect-scanner/build_import_file.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: probooking-prospect-import-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Verify both scans are complete
+        working-directory: tools/probooking-prospect-scanner
+        run: |
+          python - <<'PY'
+          import json
+          for name in ("scan_state.json", "scan_state_no_camping.json"):
+              state = json.load(open(name, encoding="utf-8"))
+              if state.get("remaining") != 0 or state.get("completed") != state.get("total"):
+                  raise SystemExit(f"{name}: scan not complete: {state}")
+              print(f"{name}: {state['completed']}/{state['total']} complete")
+          PY
+      - name: Build deduplicated import CSV
+        working-directory: tools/probooking-prospect-scanner
+        run: python build_import_file.py
+      - name: Save final import files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/probooking-prospect-scanner/probooking_prospects_import.csv tools/probooking-prospect-scanner/probooking_prospects_import_summary.txt
+          git commit -m "Build deduplicated Pro-Booking prospect import file" || echo "No export changes"
+          git pull --rebase origin main
+          git push
+      - name: Upload import package
+        uses: actions/upload-artifact@v5
+        with:
+          name: probooking-prospects-import
+          path: |
+            tools/probooking-prospect-scanner/probooking_prospects_import.csv
+            tools/probooking-prospect-scanner/probooking_prospects_import_summary.txt
+          if-no-files-found: error
+          retention-days: 30
