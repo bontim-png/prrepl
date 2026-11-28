@@ -1,0 +1,12 @@
+Pro-Booking France – importbestand
+Unieke domeinen: 6897
+Unieke geselecteerde e-mailadressen: 1739
+Domeinen zonder geschikt adres: 5158
+Dubbele e-mailadressen overgeslagen: 0
+
+Selectieregel: eerst een openbaar same-domain algemeen adres (contact/info/reservation etc.);
+als dat ontbreekt, het eerste same-domain named/personal adres.
+Afdelingsadressen (zoals presse, marketing, RH, legal, DPO) en third-party/webmail-adressen
+worden niet geselecteerd. Adressen zijn niet mailbox-geverifieerd.
+
+Bronregels: {"all_scanner_results.csv": 3184, "all_scanner_results_no_camping.csv": 4423}
