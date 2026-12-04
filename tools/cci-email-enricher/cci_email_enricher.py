@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""One-row-per-agency email enrichment: named personal email first, generic fallback second."""
+"""One-row-per-agency email enrichment: named personal email first, generic fallback second.
+Pandas string columns are written as text to keep CSV schema stable."""
 import argparse, glob, json, os, re, sqlite3, time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
