@@ -47,65 +47,114 @@ def unwrap_result(href):
         return parse_qs(p.query).get("uddg", [""])[0]
     return href
 
+SEARCH_PROVIDERS = {
+    "bing": lambda q: "https://www.bing.com/search?q=" + quote_plus(q) + "&setlang=fr-FR",
+    "yahoo": lambda q: "https://search.yahoo.com/search?p=" + quote_plus(q),
+    "qwant": lambda q: "https://www.qwant.com/?q=" + quote_plus(q) + "&t=web",
+    "brave": lambda q: "https://search.brave.com/search?q=" + quote_plus(q) + "&source=web",
+}
+SEARCH_HOSTS = ("bing.com", "yahoo.com", "qwant.com", "brave.com")
+COMMON_NAME = {"agence", "agences", "immobilier", "immobiliere", "immobilières", "immobiliers",
+               "sarl", "sas", "sasu", "eurl", "societe", "company", "groupe", "france"}
+
 def search_html(query, engine, timeout=20):
-    if engine == "google":
-        url="https://www.google.com/search?q="+quote_plus(query)+"&num=10&hl=fr&gl=fr"
-    else:
-        url="https://html.duckduckgo.com/html/?q="+quote_plus(query)
-    r=S.get(url,timeout=timeout)
+    r=S.get(SEARCH_PROVIDERS[engine](query),timeout=timeout)
     if r.status_code in (403,429,503):
         raise RuntimeError(f"{engine}_blocked_{r.status_code}")
     r.raise_for_status()
     soup=BeautifulSoup(r.text,"html.parser")
-    links=[]
-    selectors = ["a"] if engine=="google" else ["a.result__a"]
+    links=[]; seen=set()
+    # Search-result-specific selectors first; generic anchors are a fallback for
+    # providers whose markup changes. Never follow links back to a search engine.
+    selectors = {
+        "bing": ["li.b_algo h2 a", "h2 a"],
+        "yahoo": ["h3 a", "div.algo a"],
+        "qwant": ["a[href]"],
+        "brave": ["a[href]"],
+    }[engine]
     for sel in selectors:
         for a in soup.select(sel):
             href=unwrap_result(a.get("href",""))
             title=norm(a.get_text(" ",strip=True))
-            if valid_candidate(href) and title:
-                links.append({"url":href,"title":title})
-    # Google result links sometimes appear nested in /url?q=...
-    if engine=="google":
-        for a in soup.select('a[href^="/url?q="]'):
-            href=parse_qs(urlsplit(a["href"]).query).get("q",[""])[0]
-            title=norm(a.get_text(" ",strip=True))
-            if valid_candidate(href) and title:
-                links.append({"url":href,"title":title})
-    out=[]; seen=set()
-    for x in links:
-        host=urlparse(x["url"]).netloc.lower().removeprefix("www.")
-        if host not in seen:
-            seen.add(host); out.append(x)
-    return out
+            host=urlparse(href).netloc.lower().removeprefix("www.")
+            if not title or not valid_candidate(href) or any(host==x or host.endswith("."+x) for x in SEARCH_HOSTS):
+                continue
+            if host not in seen:
+                seen.add(host); links.append({"url":href,"title":title})
+        if links and engine in ("bing","yahoo"):
+            break
+    return links
 
-def find_website(company, city, postcode, delay):
-    queries=[f'"{company}" "{city}" agence immobilière', f'"{company}" "{postcode}" immobilier']
-    candidates=[]
-    errors=[]
-    # Google first as requested; DuckDuckGo HTML is a fallback if Google blocks.
-    for engine in ("google","duckduckgo"):
+def lookup_registry(siren):
+    """Verify a company against the free French government enterprise-search API."""
+    if not re.fullmatch(r"\d{9}", norm(siren)):
+        return {}
+    url="https://recherche-entreprises.api.gouv.fr/search"
+    for attempt in range(4):
+        try:
+            r=S.get(url,params={"q":siren,"per_page":5},timeout=20)
+            if r.status_code==429:
+                wait=int(r.headers.get("Retry-After","2") or 2)
+                time.sleep(min(max(wait,2),30)); continue
+            if r.status_code in (403,503):
+                return {"status":f"api_blocked_{r.status_code}"}
+            r.raise_for_status()
+            payload=r.json()
+            exact=next((x for x in payload.get("results",[]) if str(x.get("siren",""))==siren),None)
+            if not exact: return {"status":"not_found"}
+            siege=exact.get("siege") or {}
+            return {
+                "status": exact.get("etat_administratif",""),
+                "name": exact.get("nom_complet") or exact.get("nom_raison_sociale") or "",
+                "address": " ".join(str(siege.get(k,"")) for k in ("numero_voie","type_voie","libelle_voie","code_postal","libelle_commune")).strip(),
+                "naf": exact.get("activite_principale") or "",
+                "siren": siren,
+                "source": "API Recherche d'entreprises (data.gouv.fr)"
+            }
+        except (requests.RequestException, ValueError):
+            if attempt==3: return {"status":"api_error"}
+            time.sleep(2**attempt)
+    return {"status":"api_error"}
+
+def find_website(company, city, postcode, siren, registry, delay):
+    legal_name=norm(registry.get("name")) if registry else ""
+    search_name=company or legal_name
+    queries=[
+        f'"{company}" "{postcode}" "{city}" agence immobilière',
+        f'"{company}" "{siren}" immobilier',
+        f'"{legal_name}" "{postcode}" "{city}" agence immobilière' if legal_name else f'"{company}" "{city}" site officiel agence'
+    ]
+    candidates={}; errors=[]
+    # Continue across providers when a provider is blocked or returns only weak matches.
+    for engine in ("bing","yahoo","qwant","brave"):
         for q in queries:
             try:
                 for item in search_html(q,engine):
-                    u=clean_url(item["url"])
+                    u=clean_url(item["url"]); host=urlparse(u).netloc.lower().removeprefix("www.")
                     text=(item["title"]+" "+u).lower()
-                    score=0
-                    for token in re.findall(r"[a-z0-9]{4,}",company.lower()):
-                        if token in text: score+=2
+                    tokens=[t for t in re.findall(r"[a-z0-9]{3,}",search_name.lower())
+                            if t not in COMMON_NAME and len(t)>2]
+                    hits=sum(1 for t in set(tokens) if t in text)
+                    score=hits*3
+                    if postcode and postcode in text: score+=3
                     if city and city.lower() in text: score+=2
-                    if postcode and postcode in text: score+=2
-                    candidates.append((score,u,item["title"],engine,q))
+                    if siren and siren in text: score+=4
+                    if any(w in text for w in ("agence","immobilier","immobili")): score+=1
+                    # A candidate must contain a meaningful company-name token.
+                    if hits and score>=5:
+                        old=candidates.get(host)
+                        item_score={"website":u,"source":f"{engine} search: {q}","title":item["title"],"score":score}
+                        if not old or score>old["score"]: candidates[host]=item_score
                 time.sleep(delay)
             except Exception as e:
                 errors.append(f"{engine}:{type(e).__name__}:{e}")
                 break
-        if candidates: break
-    candidates.sort(key=lambda x:x[0],reverse=True)
-    if not candidates or candidates[0][0]<2:
+        if candidates and max(x["score"] for x in candidates.values())>=8:
+            break
+    if not candidates:
         return {"website":"","source":";".join(errors) or "no_search_match","title":"","score":0}
-    best=candidates[0]
-    return {"website":best[1],"source":f"{best[3]} HTML search: {best[4]}","title":best[2],"score":best[0]}
+    best=sorted(candidates.values(),key=lambda x:x["score"],reverse=True)[0]
+    return best
 
 def robots_allowed(base,target):
     origin=urlparse(base).scheme+"://"+urlparse(base).netloc
@@ -176,7 +225,7 @@ def main():
     ap.add_argument("--output",required=True)
     ap.add_argument("--max-companies",type=int,default=100)
     ap.add_argument("--max-pages",type=int,default=8)
-    ap.add_argument("--delay",type=float,default=3.0)
+    ap.add_argument("--delay",type=float,default=2.0)
     ap.add_argument("--cache",default="cci_enrichment_v2.sqlite")
     a=ap.parse_args()
     files=sorted(glob.glob(a.input))
@@ -189,31 +238,54 @@ def main():
     # Do not silently drop pre-existing source columns; add a clearly labelled result set.
     fields=["V2 - website kandidaat","V2 - website bron","V2 - website score","V2 - crawl status",
             "V2 - gepubliceerde zakelijke e-mails","V2 - e-mail bronpagina's",
-            "V2 - gepubliceerde persoonsmail","V2 - persoonsmail context","V2 - onderzoek datum"]
+            "V2 - gepubliceerde persoonsmail","V2 - persoonsmail context","V2 - onderzoek datum",
+            "V3 - Sirene status","V3 - officiële bedrijfsnaam","V3 - officieel adres","V3 - NAF",
+            "V3 - e-mails domein website","V3 - externe e-mails (controle)"]
     for col in fields: df[col]=""
     df["V2 - onderzoek datum"]=datetime.now(timezone.utc).isoformat()
     db=sqlite3.connect(a.cache)
-    db.execute("CREATE TABLE IF NOT EXISTS company_cache(siren TEXT PRIMARY KEY,payload TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS company_cache_v3(siren TEXT PRIMARY KEY,payload TEXT NOT NULL)")
     groups=df.groupby("SIREN",sort=False).groups
-    companies=list(groups.items())[:a.max_companies]
+    # A deterministic shuffled sample avoids testing only the first town/department
+    # because the source export is geographically sorted.
+    import random
+    companies=list(groups.items())
+    random.Random(20261204).shuffle(companies)
+    companies=companies[:a.max_companies]
     for n,(siren,indices) in enumerate(companies,1):
         first=df.loc[indices[0]]
         company=norm(first["Bedrijfsnaam"]); city=norm(first["Gemeente"]); pc=norm(first["Postcode"])
-        cached=db.execute("SELECT payload FROM company_cache WHERE siren=?",(siren,)).fetchone()
+        cached=db.execute("SELECT payload FROM company_cache_v3 WHERE siren=?",(siren,)).fetchone()
         if cached: result=json.loads(cached[0])
         else:
             website=clean_url(first.get("Website",""))
             candidate={"website":website,"source":"Input Website" if website else "","title":"","score":100 if website else 0}
-            if not website: candidate=find_website(company,city,pc,a.delay)
+            registry=lookup_registry(siren)
+            if not website: candidate=find_website(company,city,pc,siren,registry,a.delay)
             crawl=crawl_site(candidate["website"],a.max_pages,a.delay)
-            result={"candidate":candidate,"crawl":crawl}
-            db.execute("INSERT OR REPLACE INTO company_cache VALUES(?,?)",(siren,json.dumps(result,ensure_ascii=False))); db.commit()
-        c=result["candidate"]; cr=result["crawl"]; ix=list(indices)
+            result={"candidate":candidate,"crawl":crawl,"registry":registry}
+            db.execute("INSERT OR REPLACE INTO company_cache_v3 VALUES(?,?)",(siren,json.dumps(result,ensure_ascii=False))); db.commit()
+        c=result["candidate"]; cr=result["crawl"]; reg=result.get("registry",{}); ix=list(indices)
+        df.loc[ix,"V3 - Sirene status"]=reg.get("status","")
+        df.loc[ix,"V3 - officiële bedrijfsnaam"]=reg.get("name","")
+        df.loc[ix,"V3 - officieel adres"]=reg.get("address","")
+        df.loc[ix,"V3 - NAF"]=reg.get("naf","")
         df.loc[ix,"V2 - website kandidaat"]=c["website"]
         df.loc[ix,"V2 - website bron"]=c["source"]
         df.loc[ix,"V2 - website score"]=str(c["score"])
         df.loc[ix,"V2 - crawl status"]=cr["status"]
-        df.loc[ix,"V2 - gepubliceerde zakelijke e-mails"]=" | ".join(x["email"] for x in cr["emails"])
+        site_host=urlparse(c.get("website","")).netloc.lower().removeprefix("www.")
+        domain_matches=[]; external=[]
+        for item in cr["emails"]:
+            email=item["email"].lower()
+            mail_host=email.rsplit("@",1)[-1]
+            if site_host and (mail_host==site_host or site_host.endswith("."+mail_host) or mail_host.endswith("."+site_host)):
+                domain_matches.append(email)
+            else:
+                external.append(email)
+        df.loc[ix,"V2 - gepubliceerde zakelijke e-mails"]=" | ".join(domain_matches)
+        df.loc[ix,"V3 - e-mails domein website"]=" | ".join(domain_matches)
+        df.loc[ix,"V3 - externe e-mails (controle)"]=" | ".join(external)
         df.loc[ix,"V2 - e-mail bronpagina's"]=" | ".join(sorted(set(x["source"] for x in cr["emails"])))
         # Published email-to-person match is conservative: name must occur in the
         # same page text block as the email. Unmatched emails remain company-level.
@@ -224,7 +296,7 @@ def main():
             if matches:
                 df.at[i,"V2 - gepubliceerde persoonsmail"]=" | ".join(x[0] for x in matches)
                 df.at[i,"V2 - persoonsmail context"]=" | ".join(x[1] for x in matches)[:1500]
-        print(f"COMPANY {n}/{len(companies)} {siren} {company}: website={'yes' if c['website'] else 'no'}, emails={len(cr['emails'])}, crawl={cr['status']}")
+        print(f"COMPANY {n}/{len(companies)} {siren} {company}: website={'yes' if c['website'] else 'no'}, verified_domain_emails={len(domain_matches)}, external_review={len(external)}, crawl={cr['status']}, sirene={reg.get('status','n/a')}")
         if n%10==0: df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig",quoting=csv.QUOTE_MINIMAL)
     db.close()
     df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig",quoting=csv.QUOTE_MINIMAL)

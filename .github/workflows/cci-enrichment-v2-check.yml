@@ -1,9 +1,9 @@
-name: CCI enrichment v2 syntax check
+name: CCI enrichment v3 syntax check
 
 on:
   push:
     branches:
-      - fix/cci-enrichment-v2
+      - fix/cci-enrichment-v3-search
     paths:
       - "tools/cci-email-enricher/cci_email_enricher_v2.py"
       - ".github/workflows/cci-enrichment-v2-pilot.yml"

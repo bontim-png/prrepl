@@ -1,4 +1,4 @@
-name: CCI enrichment v2 zero-budget pilot
+name: CCI enrichment v3 multi-source pilot
 
 on:
   workflow_dispatch:
@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/cci-enrichment-v2-pilot.yml"
+      - "tools/cci-email-enricher/cci_email_enricher_v2.py"
 
 permissions:
   contents: read
@@ -62,12 +63,12 @@ jobs:
             --output "CCI_ENRICHMENT_V2_PILOT.csv" \
             --max-companies "${{ inputs.max_companies || '100' }}" \
             --max-pages "${{ inputs.max_pages || '8' }}" \
-            --delay "3.0"
+            --delay "2.0"
       - name: Upload pilot result and research cache
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cci-enrichment-v2-zero-budget-pilot
+          name: cci-enrichment-v3-multi-source-pilot
           path: |
             CCI_ENRICHMENT_V2_PILOT.csv
             cci_enrichment_v2.sqlite
