@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel3.csv'
+      - 'tools/cci-email-enricher/cci_email_enricher.py'
   workflow_dispatch:
     inputs:
       max_pages:
