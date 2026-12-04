@@ -1,0 +1,104 @@
+name: CCI personal email enrichment
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_pages:
+        description: "Maximum public pages to inspect per agency website"
+        required: true
+        default: "6"
+        type: choice
+        options:
+          - "4"
+          - "6"
+          - "8"
+          - "10"
+      delay:
+        description: "Delay between page requests (seconds)"
+        required: true
+        default: "1.2"
+        type: choice
+        options:
+          - "1.0"
+          - "1.2"
+          - "1.5"
+          - "2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cci-personal-email-enrichment
+  cancel-in-progress: false
+
+jobs:
+  verify-inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that all three CSV parts are present
+        run: |
+          set -e
+          for n in 1 2 3; do
+            f="data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel${n}.csv"
+            echo "Checking ${f}"
+            test -s "${f}" || { echo "::error::Missing ${f}. Upload all three CSV parts to data/cci-france/ first."; exit 1; }
+          done
+      - uses: actions/checkout@v4
+
+  enrich:
+    needs: verify-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - part: 1
+            input: data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel1.csv
+          - part: 2
+            input: data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel2.csv
+          - part: 3
+            input: data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel3.csv
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/cci-email-enricher/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r tools/cci-email-enricher/requirements.txt
+
+      - name: Restore website crawl cache
+        uses: actions/cache@v4
+        with:
+          path: cci_email_cache_part${{ matrix.part }}.sqlite
+          key: cci-email-cache-part-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: |
+            cci-email-cache-part-${{ matrix.part }}-
+
+      - name: Enrich part ${{ matrix.part }}
+        env:
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+        run: |
+          python tools/cci-email-enricher/cci_email_enricher.py \
+            --input "${{ matrix.input }}" \
+            --output "MAKELAARS_FRANKRIJK_EMAILS_deel${{ matrix.part }}.csv" \
+            --max-pages "${{ inputs.max_pages || '6' }}" \
+            --delay "${{ inputs.delay || '1.2' }}" \
+            --cache "cci_email_cache_part${{ matrix.part }}.sqlite"
+
+      - name: Upload enriched CSV and crawl cache
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cci-email-enrichment-part-${{ matrix.part }}
+          path: |
+            MAKELAARS_FRANKRIJK_EMAILS_deel${{ matrix.part }}.csv
+            cci_email_cache_part${{ matrix.part }}.sqlite
+          if-no-files-found: warn
+          retention-days: 30
