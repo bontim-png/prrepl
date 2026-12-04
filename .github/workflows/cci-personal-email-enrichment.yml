@@ -35,6 +35,8 @@ jobs:
   verify-inputs:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check that all three CSV parts are present
         run: |
           set -e
@@ -43,7 +45,6 @@ jobs:
             echo "Checking ${f}"
             test -s "${f}" || { echo "::error::Missing ${f}. Upload all three CSV parts to data/cci-france/ first."; exit 1; }
           done
-      - uses: actions/checkout@v4
 
   enrich:
     needs: verify-inputs
