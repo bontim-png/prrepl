@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """One-row-per-agency email enrichment: named personal email first, generic fallback second."""
-import argparse, json, os, re, sqlite3, time
+import argparse, glob, json, os, re, sqlite3, time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
@@ -18,7 +18,7 @@ WORDS = ("contact","equipe","équipe","team","about","a-propos","agence","mentio
 ALIASES = {
  "website":["Website","Site web","Site internet","URL","url_site","site"],
  "company":["Bedrijfsnaam","Dénomination","Denomination","Entreprise","Raison sociale","Nom entreprise","Company","Agence"],
- "first":["Contact prénom","Prénom","Prenom","First name"],
+ "first":["Persoon","Contact prénom","Prénom","Prenom","First name"],
  "last":["Contact nom","Nom contact","Last name"],
  "directors":["Dirigeants (noms + ID CCI)","Dirigeants (noms)","Dirigeant(s) CCI","Dirigeant","Nom(s) dirigeant CCI","Nom dirigeant","Directeur agence"],
  "city":["Gemeente","Commune","Ville","City"],
@@ -142,11 +142,28 @@ def classify(email,site,tokens):
 
 def main():
     p=argparse.ArgumentParser(description="Personal email first, general agency email fallback")
-    p.add_argument("--input",required=True); p.add_argument("--output",default="agences_emails_enrichies.xlsx")
+    p.add_argument("--input",required=True,help="CSV/XLSX path or wildcard for multiple CSV parts")
+    p.add_argument("--output",default="agences_emails_enrichies.csv")
     p.add_argument("--sheet"); p.add_argument("--limit",type=int,default=0); p.add_argument("--start-row",type=int,default=1)
     p.add_argument("--max-pages",type=int,default=10); p.add_argument("--delay",type=float,default=1.5); p.add_argument("--cache",default="cci_email_cache.sqlite")
-    a=p.parse_args(); xls=pd.ExcelFile(a.input); sheet=a.sheet or xls.sheet_names[0]
-    df=pd.read_excel(a.input,sheet_name=sheet,dtype=str).fillna(""); cols={k:findcol(df.columns,k) for k in ALIASES}
+    a=p.parse_args()
+    input_files=sorted(glob.glob(a.input))
+    if not input_files and os.path.isfile(a.input): input_files=[a.input]
+    if not input_files: raise FileNotFoundError("Geen invoerbestanden gevonden: "+a.input)
+    frames=[]
+    for filename in input_files:
+        ext=os.path.splitext(filename)[1].lower()
+        if ext==".csv":
+            part=pd.read_csv(filename,sep=";",dtype=str,encoding="utf-8-sig",keep_default_na=False,low_memory=False)
+        elif ext in (".xlsx",".xls"):
+            xls=pd.ExcelFile(filename); sheet=a.sheet or xls.sheet_names[0]
+            part=pd.read_excel(filename,sheet_name=sheet,dtype=str).fillna("")
+        else: raise ValueError("Niet-ondersteund bestandstype: "+filename)
+        print("Ingelezen: {} ({} regels)".format(filename,len(part)))
+        frames.append(part)
+    df=pd.concat(frames,ignore_index=True).fillna("")
+    print("Totaal: {} regels uit {} bestand(en)".format(len(df),len(input_files)))
+    cols={k:findcol(df.columns,k) for k in ALIASES}
     outs=["Auto - contactpersonen te zoeken","Auto - website kandidaat","Auto - persoonlijk e-mail","Auto - algemeen e-mail","Auto - gekozen e-mail",
       "Auto - e-mailtype gekozen","Auto - prioriteit/status","Auto - score","Auto - bron e-mail","Auto - alle gepubliceerde e-mails",
       "Auto - telefoons","Auto - crawl status","Auto - pagina's onderzocht","Auto - reden selectie","Auto - datum onderzoek"]
@@ -193,7 +210,11 @@ def main():
         df.at[i,"Auto - pagina's onderzocht"]=" | ".join(result["pages"]); df.at[i,"Auto - reden selectie"]=chosen["why"] if chosen else "Geen passend publiek e-mailadres op onderzochte pagina's"
         df.at[i,"Auto - datum onderzoek"]=datetime.now().strftime("%Y-%m-%d %H:%M")
         print(f"[{i+1}/{len(df)}] {company}: {df.at[i,'Auto - prioriteit/status']}")
-        if (i-start+1)%25==0: df.to_excel(a.output,index=False,sheet_name="Prospects")
-    df.to_excel(a.output,index=False,sheet_name="Prospects"); db.close(); print("Klaar:",a.output)
+        if (i-start+1)%25==0:
+            if a.output.lower().endswith(".csv"): df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig")
+            else: df.to_excel(a.output,index=False,sheet_name="Prospects")
+    if a.output.lower().endswith(".csv"): df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig")
+    else: df.to_excel(a.output,index=False,sheet_name="Prospects")
+    db.close(); print("Klaar:",a.output)
 
 if __name__=="__main__": main()
