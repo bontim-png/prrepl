@@ -15,6 +15,10 @@ on:
         default: "8"
         type: choice
         options: ["4", "8", "10"]
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cci-enrichment-v2-pilot.yml"
 
 permissions:
   contents: read
@@ -56,8 +60,8 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v2.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output "CCI_ENRICHMENT_V2_PILOT.csv" \
-            --max-companies "${{ inputs.max_companies }}" \
-            --max-pages "${{ inputs.max_pages }}" \
+            --max-companies "${{ inputs.max_companies || '100' }}" \
+            --max-pages "${{ inputs.max_pages || '8' }}" \
             --delay "3.0"
       - name: Upload pilot result and research cache
         if: always()
