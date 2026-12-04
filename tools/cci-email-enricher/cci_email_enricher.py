@@ -20,7 +20,7 @@ ALIASES = {
  "company":["Bedrijfsnaam","Dénomination","Denomination","Entreprise","Raison sociale","Nom entreprise","Company","Agence"],
  "first":["Contact prénom","Prénom","Prenom","First name"],
  "last":["Contact nom","Nom contact","Last name"],
- "directors":["Dirigeant(s) CCI","Dirigeant","Nom(s) dirigeant CCI","Nom dirigeant","Directeur agence"],
+ "directors":["Dirigeants (noms + ID CCI)","Dirigeants (noms)","Dirigeant(s) CCI","Dirigeant","Nom(s) dirigeant CCI","Nom dirigeant","Directeur agence"],
  "city":["Gemeente","Commune","Ville","City"],
  "postcode":["Postcode","Code postal","CP"]}
 S=requests.Session()
