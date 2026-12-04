@@ -14,7 +14,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 from urllib.robotparser import RobotFileParser
 
-EMAIL_RE = re.compile(r"(?i)\\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+\\b")
+EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+\b")
 SKIP_HOSTS = ("pappers.fr","societe.com","verif.com","pagesjaunes.fr","fnaim.fr","facebook.com","linkedin.com","instagram.com","youtube.com","bienici.com","seloger.com","meilleursagents.com")
 PAGE_WORDS = ("contact","equipe","équipe","team","agence","direction","dirigeant","mentions-legales","mentions légales","a-propos","about")
 GENERIC = {"contact","accueil","agence","info","bonjour","direction","commercial","transaction","location","gestion","secretariat","office"}
@@ -24,7 +24,7 @@ S.headers.update({"User-Agent": UA})
 ROBOTS = {}
 
 def norm(v):
-    return re.sub(r"\\s+", " ", str(v or "")).strip()
+    return re.sub(r"\s+", " ", str(v or "")).strip()
 
 def clean_url(v):
     v = norm(v)
