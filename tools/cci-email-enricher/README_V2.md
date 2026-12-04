@@ -1,19 +1,32 @@
-# CCI enrichment v2 – zero-budget pilot
+# CCI enrichment V3 – multi-source pilot
 
-This pilot has no paid API dependencies: no Serper, no Wiza, no API keys, and no paid credits.
+This pilot is still zero-budget and uses no paid search API, Wiza, LinkedIn scraping, or API key.
 
-## How it works
-- Processes one record per unique SIREN, then maps company results back to all people for that company.
-- Uses public HTML search-result pages (Google first; DuckDuckGo HTML fallback) to discover official company websites. Search engines can throttle automated access; the script records blocks/errors and does not bypass CAPTCHAs.
-- Crawls public pages on the candidate's official website, follows contact/team/management/legal links, and respects robots.txt.
-- Captures published business email addresses. A person-specific email is assigned only when the person's name and the published address occur together in the same short page text block. No addresses are invented or guessed.
-- Does not scrape LinkedIn or use paid person-enrichment services.
-- Caches company results in SQLite to avoid repeating completed lookups.
+## What changed after V2
+- Searches four independent public search providers: Bing, Yahoo, Qwant and Brave. A provider returning HTTP 403/429/503 is recorded and the next provider is tried. No CAPTCHA or access-control bypass is attempted.
+- Adds the free French government API Recherche d'entreprises to verify each SIREN and retrieve the official legal name, administrative status, registered address and NAF activity code.
+- Searches using company name + postcode + city, then company name + SIREN, and uses the registry legal name as a third query.
+- Uses a deterministic shuffled sample so the 100-company pilot is not just the first town/department in a geographically sorted export.
+- Uses a separate V3 cache table so V2's failed search results are not mistakenly reused.
+- Separates email addresses on the candidate website's own domain from external addresses. External addresses are retained in a review column, not silently treated as the agency's own email.
+- Retains the conservative rule: no guessed addresses and no personal address unless the person's name and published address occur together on the same page text block.
 
 ## Run
-Use GitHub Actions → CCI enrichment v2 zero-budget pilot → Run workflow. Start with 100 companies. No repository secrets are required.
+GitHub Actions → **CCI enrichment v3 multi-source pilot** → Run workflow. Start with 100 companies and review the result before increasing the batch size.
 
-## Important limits
-This is a best-effort public-web workflow, not an unlimited search API. Google and other search engines may block or rate-limit automated requests. The script uses a conservative delay, does not circumvent access controls, and falls back to DuckDuckGo HTML when Google blocks. If both block, the input website (if present) is still crawled. Search results must be reviewed before treating a candidate as the official website.
+## Result columns
+The existing V2 columns are retained for compatibility. V3 adds:
+- `V3 - Sirene status`
+- `V3 - officiële bedrijfsnaam`
+- `V3 - officieel adres`
+- `V3 - NAF`
+- `V3 - e-mails domein website`
+- `V3 - externe e-mails (controle)`
 
-All email addresses are public addresses found on source pages; this workflow does not verify mailbox deliverability.
+## Limits and quality controls
+- Public search HTML is not a guaranteed API; providers may still throttle automated requests.
+- The French government enterprise API is for identity/legal verification, not email discovery. It has a published limit of up to 7 requests/second and may throttle shared cloud IPs; the script retries HTTP 429 using Retry-After.
+- A discovered website is a candidate, not proof of ownership. Review company name, town, postcode and SIREN before treating it as verified.
+- Email addresses are published addresses only; mailbox deliverability is not tested.
+- External email domains are flagged separately because they can belong to a web agency, hosting provider or unrelated third party.
+- The pilot samples 100 unique SIRENs across the complete source data; it does not yet process all 207,532 rows.
