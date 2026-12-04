@@ -1,0 +1,28 @@
+name: CCI email enricher checks
+
+on:
+  push:
+    branches:
+      - feature/cci-email-enricher
+    paths:
+      - 'tools/cci-email-enricher/**'
+      - '.github/workflows/cci-email-enricher-check.yml'
+  pull_request:
+    paths:
+      - 'tools/cci-email-enricher/**'
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Compile Python script
+        run: python -m py_compile tools/cci-email-enricher/cci_email_enricher.py
+      - name: Check dependency file
+        run: test -s tools/cci-email-enricher/requirements.txt
