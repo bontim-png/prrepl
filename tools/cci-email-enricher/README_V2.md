@@ -1,41 +1,19 @@
-# CCI enrichment v2 – controlled pilot
+# CCI enrichment v2 – zero-budget pilot
 
-This replaces the failed per-row crawl approach with a company-first workflow.
+This pilot has no paid API dependencies: no Serper, no Wiza, no API keys, and no paid credits.
 
-## What changed
+## How it works
+- Processes one record per unique SIREN, then maps company results back to all people for that company.
+- Uses public HTML search-result pages (Google first; DuckDuckGo HTML fallback) to discover official company websites. Search engines can throttle automated access; the script records blocks/errors and does not bypass CAPTCHAs.
+- Crawls public pages on the candidate's official website, follows contact/team/management/legal links, and respects robots.txt.
+- Captures published business email addresses. A person-specific email is assigned only when the person's name and the published address occur together in the same short page text block. No addresses are invented or guessed.
+- Does not scrape LinkedIn or use paid person-enrichment services.
+- Caches company results in SQLite to avoid repeating completed lookups.
 
-- Groups source rows by SIREN and searches/crawls each company once, then copies the company result back to its source rows.
-- Requires `SERPER_API_KEY`; the run stops immediately if it is missing. This prevents a false-green run with 0 website searches.
-- Searches French results using company name + city/postcode, filters known directories/social sites, and records the search source and score.
-- Crawls the official-site candidate and follows public contact/team/management/legal pages while respecting robots.txt.
-- Adds optional Wiza individual enrichment using full name + company/domain. It requests work email only, not personal email. It does not scrape LinkedIn pages.
-- Wiza is OFF by default because reveals can consume paid API credits. The workflow hard-caps pilot usage at 100 reveals.
-- Caches company and person lookups in SQLite so reruns do not repeat completed work.
+## Run
+Use GitHub Actions → CCI enrichment v2 zero-budget pilot → Run workflow. Start with 100 companies. No repository secrets are required.
 
-## Required GitHub Actions secrets
+## Important limits
+This is a best-effort public-web workflow, not an unlimited search API. Google and other search engines may block or rate-limit automated requests. The script uses a conservative delay, does not circumvent access controls, and falls back to DuckDuckGo HTML when Google blocks. If both block, the input website (if present) is still crawled. Search results must be reviewed before treating a candidate as the official website.
 
-In repository Settings → Secrets and variables → Actions, add:
-
-- `SERPER_API_KEY`: valid Serper search API key. Required for website discovery.
-- `WIZA_API_KEY`: Wiza API bearer key. Only required if the workflow is explicitly run with Wiza enabled.
-
-The current old workflow did not validate the Serper secret. The logs showed the jobs completing while 207,532 rows resulted in only 16 website candidates (all in part 1) and 11 email addresses. The new workflow fails fast if Serper is unavailable.
-
-## Wiza / LinkedIn
-
-Use Wiza's supported API rather than automating or scraping LinkedIn pages. Wiza can accept a LinkedIn profile URL or a full name plus company/domain and return work email/profile details. API access must be enabled on the Wiza account. Confirm credits/pricing with Wiza before enabling the paid option.
-
-Official API docs:
-- https://docs.wiza.co/
-- https://docs.wiza.co/using-the-api/recommended-inputs
-- https://docs.wiza.co/api-reference/individual-reveals/start-individual-reveal
-
-## Pilot procedure
-
-1. Add and verify `SERPER_API_KEY`.
-2. Run **CCI enrichment v2 pilot** with 25 or 50 unique companies first.
-3. Review website candidate, source, score, crawl status, found emails, and source pages manually.
-4. Only after website discovery quality is acceptable, add `WIZA_API_KEY`, confirm the credit budget, and run a small Wiza-enabled pilot (25 reveals).
-5. Do not start the full 43k-company / 200k-person list until the pilot yield and cost are understood.
-
-Output artifact: `CCI_ENRICHMENT_V2_PILOT.csv` (semicolon-delimited UTF-8).
+All email addresses are public addresses found on source pages; this workflow does not verify mailbox deliverability.
