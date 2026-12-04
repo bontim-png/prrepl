@@ -204,7 +204,7 @@ def main():
         df.at[i,"Auto - gekozen e-mail"]=chosen["email"] if chosen else ""
         df.at[i,"Auto - e-mailtype gekozen"]=chosen["type"] if chosen else "non_trouve"
         df.at[i,"Auto - prioriteit/status"]="PERSOONLIJK_GEVONDEN" if personal else "ALGEMEEN_FALLBACK" if general else "ANDER_EMAIL_CONTROLEREN" if other else "GEEN_EMAIL_GEVONDEN"
-        df.at[i,"Auto - score"]=chosen["score"] if chosen else ""; df.at[i,"Auto - bron e-mail"]=chosen["source"] if chosen else ""
+        df.at[i,"Auto - score"]=str(chosen["score"]) if chosen else ""; df.at[i,"Auto - bron e-mail"]=chosen["source"] if chosen else ""
         df.at[i,"Auto - alle gepubliceerde e-mails"]=" | ".join(x["email"] for x in ranked)
         df.at[i,"Auto - telefoons"]=" | ".join(result["phones"]); df.at[i,"Auto - crawl status"]=result["status"]
         df.at[i,"Auto - pagina's onderzocht"]=" | ".join(result["pages"]); df.at[i,"Auto - reden selectie"]=chosen["why"] if chosen else "Geen passend publiek e-mailadres op onderzochte pagina's"
