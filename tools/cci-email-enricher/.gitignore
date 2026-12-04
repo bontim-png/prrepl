@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.sqlite
+*.db
+prospects*.xlsx
+prospects*.csv
+*emails*.xlsx
+*emails*.csv
