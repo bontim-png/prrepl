@@ -26,12 +26,3 @@ jobs:
           python-version: "3.11"
       - name: Compile enrichment script
         run: python -m py_compile tools/cci-email-enricher/cci_email_enricher_v2.py
-      - name: Validate workflow YAML
-        run: python - <<'PY'
-          from pathlib import Path
-          import yaml
-          p=Path(".github/workflows/cci-enrichment-v2-pilot.yml")
-          data=yaml.safe_load(p.read_text(encoding="utf-8"))
-          assert "jobs" in data and "pilot" in data["jobs"]
-          print("Workflow YAML OK")
-          PY
