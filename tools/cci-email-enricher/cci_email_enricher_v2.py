@@ -118,16 +118,16 @@ def lookup_registry(siren):
 
 def find_website(company, city, postcode, siren, registry, delay):
     legal_name=norm(registry.get("name")) if registry else ""
-    search_name=legal_name or company
+    search_name=company or legal_name
     queries=[
-        f'"{search_name}" "{postcode}" "{city}" agence immobilière',
-        f'"{search_name}" "{siren}" immobilier',
-        f'"{company}" "{city}" site officiel agence'
+        f'"{company}" "{postcode}" "{city}" agence immobilière',
+        f'"{company}" "{siren}" immobilier',
+        f'"{legal_name}" "{postcode}" "{city}" agence immobilière' if legal_name else f'"{company}" "{city}" site officiel agence'
     ]
     candidates={}; errors=[]
     # Continue across providers when a provider is blocked or returns only weak matches.
     for engine in ("bing","yahoo","qwant","brave"):
-        for q in queries[:2]:
+        for q in queries:
             try:
                 for item in search_html(q,engine):
                     u=clean_url(item["url"]); host=urlparse(u).netloc.lower().removeprefix("www.")
@@ -225,7 +225,7 @@ def main():
     ap.add_argument("--output",required=True)
     ap.add_argument("--max-companies",type=int,default=100)
     ap.add_argument("--max-pages",type=int,default=8)
-    ap.add_argument("--delay",type=float,default=3.0)
+    ap.add_argument("--delay",type=float,default=2.0)
     ap.add_argument("--cache",default="cci_enrichment_v2.sqlite")
     a=ap.parse_args()
     files=sorted(glob.glob(a.input))
@@ -244,7 +244,7 @@ def main():
     for col in fields: df[col]=""
     df["V2 - onderzoek datum"]=datetime.now(timezone.utc).isoformat()
     db=sqlite3.connect(a.cache)
-    db.execute("CREATE TABLE IF NOT EXISTS company_cache(siren TEXT PRIMARY KEY,payload TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS company_cache_v3(siren TEXT PRIMARY KEY,payload TEXT NOT NULL)")
     groups=df.groupby("SIREN",sort=False).groups
     # A deterministic shuffled sample avoids testing only the first town/department
     # because the source export is geographically sorted.
@@ -255,7 +255,7 @@ def main():
     for n,(siren,indices) in enumerate(companies,1):
         first=df.loc[indices[0]]
         company=norm(first["Bedrijfsnaam"]); city=norm(first["Gemeente"]); pc=norm(first["Postcode"])
-        cached=db.execute("SELECT payload FROM company_cache WHERE siren=?",(siren,)).fetchone()
+        cached=db.execute("SELECT payload FROM company_cache_v3 WHERE siren=?",(siren,)).fetchone()
         if cached: result=json.loads(cached[0])
         else:
             website=clean_url(first.get("Website",""))
@@ -264,7 +264,7 @@ def main():
             if not website: candidate=find_website(company,city,pc,siren,registry,a.delay)
             crawl=crawl_site(candidate["website"],a.max_pages,a.delay)
             result={"candidate":candidate,"crawl":crawl,"registry":registry}
-            db.execute("INSERT OR REPLACE INTO company_cache VALUES(?,?)",(siren,json.dumps(result,ensure_ascii=False))); db.commit()
+            db.execute("INSERT OR REPLACE INTO company_cache_v3 VALUES(?,?)",(siren,json.dumps(result,ensure_ascii=False))); db.commit()
         c=result["candidate"]; cr=result["crawl"]; reg=result.get("registry",{}); ix=list(indices)
         df.loc[ix,"V3 - Sirene status"]=reg.get("status","")
         df.loc[ix,"V3 - officiële bedrijfsnaam"]=reg.get("name","")
