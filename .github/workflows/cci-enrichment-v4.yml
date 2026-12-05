@@ -15,8 +15,13 @@ on:
         default: "8"
         type: choice
         options: ["4", "8", "10"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "tools/cci-email-enricher/cci_email_enricher_v4.py"
+      - ".github/workflows/cci-enrichment-v4.yml"
   push:
-    branches: [fix/cci-enrichment-v4-real-sources]
+    branches: [main]
     paths:
       - "tools/cci-email-enricher/cci_email_enricher_v4.py"
       - ".github/workflows/cci-enrichment-v4.yml"
