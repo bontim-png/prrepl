@@ -31,7 +31,7 @@ permissions:
 
 concurrency:
   group: cci-enrichment-v4-pilot
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   pilot:
