@@ -95,15 +95,22 @@ def directory_bridge(url,company,city,pc,siren):
         toks=[t for t in re.findall(r"[a-z0-9]{3,}",company.lower()) if t not in COMMON]
         rel=sum(t in body for t in toks)+(3 if siren and siren in body else 0)+(2 if pc and pc in body else 0)
         if rel<1:return []
+        published=set(EMAIL_RE.findall(body))
+        for a in s.select('a[href^="mailto:"]'):
+            published.update(EMAIL_RE.findall(a.get("href","").split(":",1)[-1].split("?",1)[0]))
+        emails=sorted({x.lower() for x in published})
         for a in s.find_all("a",href=True):
             u=clean_url(urljoin(r.url,a["href"]));h=host(u);label=norm(a.get_text(" ",strip=True)).lower()
             if not u or h==host(r.url) or is_blocked(h) or any(h==d or h.endswith("."+d) for d in DIRECTORIES):continue
             if any(k in label for k in ("site internet","site web","website","visiter le site","internet")) or "carte_visite" in u.lower():
-                found.append({"url":u,"title":label or company,"snippet":body[:900],"bridge":r.url})
+                found.append({"url":u,"title":label or company,"snippet":body[:900],"bridge":r.url,"directory_emails":emails})
+        if not found and emails:
+            found.append({"url":"","title":company,"snippet":body[:900],"bridge":r.url,"directory_emails":emails})
     except Exception:pass
     return found
 def find_website(company,city,pc,siren,person,delay):
     queries=[f'"{company}" "{pc}" "{city}" agence immobilière',f'"{company}" "{siren}"',f'"{company}" "{city}" contact email']
+    if person:queries.append(f'"{person}" "{company}" "{city}" agence immobilière')
     cand={};errs=[];stats={}
     for q in queries:
         for src in SOURCES:
@@ -116,8 +123,10 @@ def find_website(company,city,pc,siren,person,delay):
                     if any(h==d or h.endswith("."+d) for d in DIRECTORIES):
                         for b in directory_bridge(u,company,city,pc,siren):
                             bh=host(b["url"]);bs,bhcount=relevance(b,company,city,pc,siren,person)
-                            if bhcount or (siren and siren in b["snippet"]):
-                                cand[bh]={"website":b["url"],"score":max(sc,bs,6),"source":src+" via directory","bridge":u}
+                            if b.get("url") and (bhcount or (siren and siren in b["snippet"])):
+                                cand[bh]={"website":b["url"],"score":max(sc,bs,6),"source":src+" via directory","bridge":u,"directory_emails":b.get("directory_emails",[])}
+                            elif b.get("directory_emails"):
+                                cand["email:"+host(u)]={"website":"","score":max(sc,6),"source":src+" directory email","bridge":u,"directory_emails":b["directory_emails"]}
                     elif not is_blocked(h) and (hits>=1 or (siren and siren in it.get("snippet",""))):
                         rec={"website":u,"score":sc,"source":src,"bridge":""}
                         if h not in cand or sc>cand[h]["score"]:cand[h]=rec
@@ -202,7 +211,8 @@ def main():
         for x in cr.get("emails",[]):
             e=x["email"].lower();eh=e.rsplit("@",1)[-1]
             (own if sh and (eh==sh or sh.endswith("."+eh) or eh.endswith("."+sh)) else ext).append(e)
-        df.loc[ix,"V4 - e-mails website"]=" | ".join(sorted(set(own)));df.loc[ix,"V4 - externe e-mails controle"]=" | ".join(sorted(set(ext)));df.loc[ix,"V4 - telefoons website"]=" | ".join(cr.get("phones",[]));df.loc[ix,"V4 - bronpagina's"]=" | ".join(sorted(set(x["source"] for x in cr.get("emails",[]))))
+        ext.extend(c.get("directory_emails",[]))
+        df.loc[ix,"V4 - e-mails website"]=" | ".join(sorted(set(own)));df.loc[ix,"V4 - externe e-mails controle"]=" | ".join(sorted(set(ext)));df.loc[ix,"V4 - telefoons website"]=" | ".join(cr.get("phones",[]));df.loc[ix,"V4 - bronpagina's"]=" | ".join(sorted(set([x["source"] for x in cr.get("emails",[])]+([c.get("bridge")] if c.get("directory_emails") and c.get("bridge") else []))))
         sites+=bool(c.get("website"));emails_n+=bool(own)
         print(f"V4 {n}/{len(companies)} {siren} {company}: site={bool(c.get('website'))} own_emails={len(own)} crawl={cr.get('status')} NAF={reg.get('naf','')}",flush=True)
         if n%5==0:df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig",quoting=csv.QUOTE_MINIMAL)
