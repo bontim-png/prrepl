@@ -1,4 +1,5 @@
 name: CCI V6 - makelaars en zakelijke e-mails
+# Re-run after improving official-site validation when registry and agency communes differ.
 
 on:
   workflow_dispatch:
