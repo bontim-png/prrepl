@@ -111,7 +111,7 @@ def directory_bridge(url,company,city,pc,siren):
 def find_website(company,city,pc,siren,person,delay):
     queries=[f'"{company}" "{pc}" "{city}" agence immobilière',f'"{company}" "{siren}"',f'"{company}" "{city}" contact email']
     if person:queries.append(f'"{person}" "{company}" "{city}" agence immobilière')
-    cand={};errs=[];stats={}
+    cand={};errs=[];stats={};directory_emails=set();directory_sources=set()
     for q in queries:
         for src in SOURCES:
             try:
@@ -122,6 +122,8 @@ def find_website(company,city,pc,siren,person,delay):
                     h=host(u);sc,hits=relevance(it,company,city,pc,siren,person)
                     if any(h==d or h.endswith("."+d) for d in DIRECTORIES):
                         for b in directory_bridge(u,company,city,pc,siren):
+                            directory_emails.update(b.get("directory_emails",[]))
+                            if b.get("directory_emails"):directory_sources.add(u)
                             bh=host(b["url"]);bs,bhcount=relevance(b,company,city,pc,siren,person)
                             if b.get("url") and (bhcount or (siren and siren in b["snippet"])):
                                 cand[bh]={"website":b["url"],"score":max(sc,bs,6),"source":src+" via directory","bridge":u,"directory_emails":b.get("directory_emails",[])}
@@ -133,8 +135,11 @@ def find_website(company,city,pc,siren,person,delay):
                 time.sleep(delay)
             except Exception as e:errs.append(src+":"+type(e).__name__+":"+str(e)[:100])
         if cand and max(v["score"] for v in cand.values())>=12:break
-    if not cand:return {"website":"","score":0,"source":"NO_MATCH | "+";".join(errs[:8]),"bridge":"","providers":json.dumps(stats)}
-    return {**sorted(cand.values(),key=lambda x:x["score"],reverse=True)[0],"providers":json.dumps(stats)}
+    if not cand and directory_emails:cand["directory-email-only"]={"website":"","score":0,"source":"published directory email","bridge":next(iter(directory_sources),"")}
+    if not cand:return {"website":"","score":0,"source":"NO_MATCH | "+";".join(errs[:8]),"bridge":"","providers":json.dumps(stats),"directory_emails":[],"directory_sources":[]}
+    best=sorted(cand.values(),key=lambda x:(bool(x.get("website")),x["score"]),reverse=True)[0]
+    best["directory_emails"]=sorted(directory_emails);best["directory_sources"]=sorted(directory_sources)
+    return {**best,"providers":json.dumps(stats)}
 def robots_ok(base,target):
     origin=urlparse(base).scheme+"://"+urlparse(base).netloc
     if origin not in ROBOTS:
@@ -212,7 +217,7 @@ def main():
             e=x["email"].lower();eh=e.rsplit("@",1)[-1]
             (own if sh and (eh==sh or sh.endswith("."+eh) or eh.endswith("."+sh)) else ext).append(e)
         ext.extend(c.get("directory_emails",[]))
-        df.loc[ix,"V4 - e-mails website"]=" | ".join(sorted(set(own)));df.loc[ix,"V4 - externe e-mails controle"]=" | ".join(sorted(set(ext)));df.loc[ix,"V4 - telefoons website"]=" | ".join(cr.get("phones",[]));df.loc[ix,"V4 - bronpagina's"]=" | ".join(sorted(set([x["source"] for x in cr.get("emails",[])]+([c.get("bridge")] if c.get("directory_emails") and c.get("bridge") else []))))
+        df.loc[ix,"V4 - e-mails website"]=" | ".join(sorted(set(own)));df.loc[ix,"V4 - externe e-mails controle"]=" | ".join(sorted(set(ext)));df.loc[ix,"V4 - telefoons website"]=" | ".join(cr.get("phones",[]));df.loc[ix,"V4 - bronpagina's"]=" | ".join(sorted(set([x["source"] for x in cr.get("emails",[])]+c.get("directory_sources",[]))))
         sites+=bool(c.get("website"));emails_n+=bool(own)
         print(f"V4 {n}/{len(companies)} {siren} {company}: site={bool(c.get('website'))} own_emails={len(own)} crawl={cr.get('status')} NAF={reg.get('naf','')}",flush=True)
         if n%5==0:df.to_csv(a.output,index=False,sep=";",encoding="utf-8-sig",quoting=csv.QUOTE_MINIMAL)
