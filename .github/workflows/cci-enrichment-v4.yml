@@ -57,7 +57,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cci_enrichment_v4.sqlite
-          key: cci-enrichment-v4-\${{ github.run_id }}
+          key: cci-enrichment-v4-${{ github.run_id }}
           restore-keys: cci-enrichment-v4-
       - name: Compile and run V4 pilot
         run: |
@@ -66,8 +66,8 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v4.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output "CCI_ENRICHMENT_V4_PILOT.csv" \
-            --max-companies "\${{ inputs.max_companies || '100' }}" \
-            --max-pages "\${{ inputs.max_pages || '8' }}" \
+            --max-companies "${{ inputs.max_companies || '100' }}" \
+            --max-pages "${{ inputs.max_pages || '8' }}" \
             --delay "1.5"
       - name: Upload V4 pilot and diagnostics
         if: always()
