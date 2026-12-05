@@ -12,9 +12,9 @@ on:
       max_pages:
         description: "Maximum official-site pages per company"
         required: true
-        default: "8"
+        default: "4"
         type: choice
-        options: ["4", "8", "10"]
+        options: ["3", "4", "6"]
   pull_request:
     branches: [main]
     paths:
@@ -36,7 +36,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Validate source files
@@ -68,7 +68,7 @@ jobs:
             --output "CCI_ENRICHMENT_V4_PILOT.csv" \
             --max-companies "${{ inputs.max_companies || '100' }}" \
             --max-pages "${{ inputs.max_pages || '8' }}" \
-            --delay "1.5"
+            --delay "0.3"
       - name: Upload V4 pilot and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
