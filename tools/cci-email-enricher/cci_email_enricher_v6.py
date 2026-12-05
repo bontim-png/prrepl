@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 S = requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (compatible; CCIResearchBot/2.0; public business contact research)",
                   "Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
-EMAIL_RE = re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[\\w.-]+\\.[a-z]{2,24}")
+EMAIL_RE = re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,24}")
 BAD_EMAIL_DOMAINS = {"example.com","domain.com","email.com","sentry.io","wixpress.com"}
 GENERIC = {"contact","accueil","agence","bonjour","info","administratif","administration","secretariat","secretaire","location","transaction","vente","commercial","commerciale","direction","gestion","compta","comptabilite","support","webmaster"}
 ESTATE_TERMS = ("agence immobili","agent immobilier","transaction immobili","vente immobili","achat immobilier","location immobili","estimation immobili","biens immobiliers","annonces immobili","carte professionnelle","carte t")
@@ -29,7 +29,7 @@ def host(u): return (urlparse(u).hostname or "").lower().removeprefix("www.")
 def blocked(u):
     h=host(u); return any(h==d or h.endswith("."+d) for d in DIRECTORIES)
 def registry(siren):
-    if not re.fullmatch(r"\\d{9}",str(siren or "").strip()): return {"status":"NO_SIREN","naf":"","name":"","address":""}
+    if not re.fullmatch(r"\d{9}",str(siren or "").strip()): return {"status":"NO_SIREN","naf":"","name":"","address":""}
     try:
         r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":str(siren).strip(),"per_page":10},timeout=20); r.raise_for_status()
         hit=next((x for x in r.json().get("results",[]) if str(x.get("siren",""))==str(siren).strip()),None)
@@ -94,6 +94,17 @@ def collect(row,reg):
         for em in EMAIL_RE.findall(text): found.setdefault(em.lower(),[]).append((final,text))
         time.sleep(0.25)
     output=[]
+    # Preserve addresses already present in the CCI export and retain their supplied source.
+    for field,typ,source_field in [
+        ("Persoonlijke zakelijke e-mail","PERSOONLIJK","E-mail bron-URL"),
+        ("E-mail général","ALGEMEEN","URL source bedrijf")
+    ]:
+        existing=str(row.get(field,"")).strip().lower()
+        if existing and EMAIL_RE.fullmatch(existing):
+            output.append({"Bedrijfsnaam":company,"SIREN":siren,"Gemeente":city,"Persoon":person,"Functie":row.get("Functie",""),
+                           "E-mail type":typ,"E-mailadres":existing,"Website":base["Website"],
+                           "Bron e-mail":str(row.get(source_field,"")).strip() or base["Website"],
+                           "SIRENE status":reg["status"],"NAF":reg["naf"]})
     person_n=norm(person)
     person_tokens=[x for x in person_n.split() if len(x)>2]
     for em,contexts in found.items():
@@ -145,6 +156,9 @@ def main():
     edf[edf.get("E-mail type",pd.Series(dtype=str))=="PERSOONLIJK"].to_csv(os.path.join(a.output_dir,"02_persoonlijke_emails.csv"),index=False,sep=";",encoding="utf-8-sig")
     edf[edf.get("E-mail type",pd.Series(dtype=str))=="ALGEMEEN"].to_csv(os.path.join(a.output_dir,"03_algemene_emails.csv"),index=False,sep=";",encoding="utf-8-sig")
     rdf.to_csv(os.path.join(a.output_dir,"04_bedrijven_gecontroleerd.csv"),index=False,sep=";",encoding="utf-8-sig")
-    rdf[rdf["Resultaat"].str.contains("Geen website|Geen e-mailadres|niet bereikbaar",case=False)].to_csv(os.path.join(a.output_dir,"05_nog_te_onderzoeken.csv"),index=False,sep=";",encoding="utf-8-sig")
+    if not rdf.empty:
+        rdf[rdf["Resultaat"].str.contains("Geen website|Geen e-mailadres|niet bereikbaar",case=False)].to_csv(os.path.join(a.output_dir,"05_nog_te_onderzoeken.csv"),index=False,sep=";",encoding="utf-8-sig")
+    else:
+        pd.DataFrame(columns=["Bedrijfsnaam","SIREN","Gemeente","Resultaat"]).to_csv(os.path.join(a.output_dir,"05_nog_te_onderzoeken.csv"),index=False,sep=";",encoding="utf-8-sig")
     print(f"SUMMARY scanned={scanned} eligible={len(candidates)} unique_emails={len(edf)} personal={(edf['E-mail type']=='PERSOONLIJK').sum() if not edf.empty else 0} general={(edf['E-mail type']=='ALGEMEEN').sum() if not edf.empty else 0}",flush=True)
 if __name__=="__main__": main()
