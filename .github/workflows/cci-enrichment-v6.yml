@@ -14,7 +14,6 @@ on:
     paths:
       - "tools/cci-email-enricher/cci_email_enricher_v6.py"
       - ".github/workflows/cci-enrichment-v6.yml"
-      - ".github/workflows/cci-enrichment-v6.yml"
 
 permissions:
   contents: read
@@ -44,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile tools/cci-email-enricher/cci_email_enricher_v6.py
-          python tools/cci-email-enricher/cci_email_enricher_v6.py             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv"             --output-dir cci_v6_email_results             --max-companies "${{ inputs.max_companies || '25' }}"             --max-scan 5000
+          python tools/cci-email-enricher/cci_email_enricher_v6.py             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv"             --output-dir cci_v6_email_results             --max-companies "${{ inputs.max_companies || '100' }}"             --max-scan 5000
       - name: Upload email enrichment results
         if: always()
         uses: actions/upload-artifact@v4
