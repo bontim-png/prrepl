@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """CCI V6.1: improve first-party website discovery and representative sampling."""
-import argparse, csv, glob, os, re, time, unicodedata
+import argparse, csv, glob, os, re, time, unicodedata, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urljoin, quote
 import pandas as pd
@@ -39,29 +39,45 @@ def registry(siren):
         return {"status":hit.get("etat_administratif",""),"naf":hit.get("activite_principale",""),"name":hit.get("nom_complet") or hit.get("nom_raison_sociale") or "","address":addr}
     except Exception as e: return {"status":"API_ERROR_"+type(e).__name__,"naf":"","name":"","address":""}
 def search_website(company,city,siren=""):
-    query=(company+" "+city+" agence immobilière site officiel "+siren).strip()
+    query=(company+" "+city+" agence immobilière France site officiel").strip()
     q=quote(query)
     candidates=[]
-    # DuckDuckGo HTML results; inspect several link patterns because its markup varies.
+    def add_candidate(raw):
+        raw=str(raw or "").strip()
+        if raw.startswith("//"): raw="https:"+raw
+        # DuckDuckGo wraps destination URLs in the uddg query parameter.
+        try:
+            p=urlparse(raw)
+            if "duckduckgo.com" in (p.hostname or ""):
+                from urllib.parse import parse_qs
+                raw=parse_qs(p.query).get("uddg",[raw])[0]
+        except Exception: pass
+        u=clean_url(raw)
+        if u and not blocked(u) and host(u) not in {"duckduckgo.com","bing.com","www.bing.com"}:
+            candidates.append(u)
+    # DuckDuckGo HTML: support both current and older result markup.
     try:
         r=S.get("https://html.duckduckgo.com/html/?q="+q,timeout=20); r.raise_for_status()
         soup=BeautifulSoup(r.text,"html.parser")
-        for a in soup.select("a.result__a, a[data-testid='result-title-a'], a[href]"):
-            u=clean_url(a.get("href",""))
-            if u and not blocked(u) and host(u) not in {"duckduckgo.com"}:
-                candidates.append(u)
+        for a in soup.select("a.result__a, a[data-testid='result-title-a'], .result__title a"):
+            add_candidate(a.get("href",""))
     except Exception: pass
-    # Bing RSS is a no-key fallback; only use first-party-looking domains.
+    # Bing RSS results: XML link nodes contain the destination as text.
     try:
         r=S.get("https://www.bing.com/search?format=rss&q="+q,timeout=20); r.raise_for_status()
-        soup=BeautifulSoup(r.text,"xml")
-        for item in soup.select("item"):
-            u=clean_url(item.link.get_text(strip=True) if item.link else "")
-            if u and not blocked(u): candidates.append(u)
+        root=ET.fromstring(r.content)
+        for item in root.findall(".//item"):
+            add_candidate(item.findtext("link",""))
     except Exception: pass
-    # Validate candidate pages against company/city/activity before accepting them.
+    # Bing HTML fallback.
+    try:
+        r=S.get("https://www.bing.com/search?q="+q,timeout=20); r.raise_for_status()
+        soup=BeautifulSoup(r.text,"html.parser")
+        for a in soup.select("li.b_algo h2 a, #b_results h2 a"):
+            add_candidate(a.get("href",""))
+    except Exception: pass
     seen=set()
-    tokens=[x for x in norm(company).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","groupe"}]
+    tokens=[x for x in norm(company).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","groupe","sarl","sas"}]
     city_tokens=[x for x in norm(city).split() if len(x)>2]
     for u in candidates:
         h=host(u)
@@ -69,13 +85,37 @@ def search_website(company,city,siren=""):
         seen.add(h)
         final,soup=get_page(u)
         if soup is None: continue
-        body=norm((soup.title.get_text(" ",strip=True) if soup.title else "")+" "+soup.get_text(" ",strip=True)[:12000])
+        body=norm((soup.title.get_text(" ",strip=True) if soup.title else "")+" "+soup.get_text(" ",strip=True)[:18000])
         name_match=bool(tokens and sum(t in body for t in tokens)>=max(1,min(2,len(tokens))))
         location_match=not city_tokens or any(t in body for t in city_tokens)
         activity_match=any(norm(t) in body for t in ESTATE_TERMS)
         if name_match and location_match and activity_match:
             return final or u
     return ""
+
+def osm_contact(company,city):
+    # OpenStreetMap Nominatim is a free fallback. Respect its public-service rate limit.
+    try:
+        r=S.get("https://nominatim.openstreetmap.org/search",params={
+            "q":(company+" "+city+" France"),"format":"jsonv2","limit":5,
+            "addressdetails":1,"extratags":1,"namedetails":1
+        },headers={"User-Agent":"CCIResearchBot/2.1 (public business contact research)"},timeout=20)
+        r.raise_for_status()
+        for hit in r.json():
+            name=hit.get("name","") or hit.get("namedetails",{}).get("name","")
+            hn=norm(name); cn=norm(company)
+            words=[w for w in cn.split() if len(w)>2 and w not in {"agence","immobilier","immobiliere","groupe","sarl","sas"}]
+            if not words or sum(w in hn for w in words)<max(1,min(2,len(words))): continue
+            address=norm(hit.get("display_name",""))
+            if city and norm(city) not in address: continue
+            tags=hit.get("extratags") or {}
+            website=tags.get("contact:website") or tags.get("website") or tags.get("url") or ""
+            email=tags.get("contact:email") or tags.get("email") or ""
+            phone=tags.get("contact:phone") or tags.get("phone") or ""
+            return clean_url(website),email,phone,hit.get("display_name","")
+    except Exception: pass
+    return "","","",""
+
 def get_page(url):
     try:
         r=S.get(url,timeout=15,allow_redirects=True); r.raise_for_status()
@@ -88,7 +128,12 @@ def collect(row,reg):
     company=str(row.get("Bedrijfsnaam","")).strip(); city=str(row.get("Gemeente","")).strip()
     siren=str(row.get("SIREN","")).strip(); person=str(row.get("Persoon","")).strip()
     url=clean_url(row.get("Website",""))
-    if not url: url=search_website(company,city,siren)
+    osm_email=""; osm_source=""; osm_phone=""
+    if not url:
+        url=search_website(company,city,siren)
+    if not url:
+        url,osm_email,osm_phone,osm_source=osm_contact(company,city)
+        time.sleep(1.1)
     base={"Bedrijfsnaam":company,"SIREN":siren,"Gemeente":city,"Persoon":person,"Functie":row.get("Functie",""),
           "SIRENE status":reg["status"],"NAF":reg["naf"],"Website":url,"E-mail type":"","E-mailadres":"",
           "Bron e-mail": "", "Pagina titel":"","Controle datum":datetime.now(timezone.utc).isoformat(),"Resultaat":""}
@@ -112,6 +157,9 @@ def collect(row,reg):
             u=urljoin(base["Website"],a["href"])
             if host(u)==host(base["Website"]) and u not in pages: pages.append(u)
     found={}
+    if osm_email:
+        for em in EMAIL_RE.findall(osm_email):
+            found.setdefault(em.lower(),[]).append(("OpenStreetMap: "+osm_source,""))
     for page in pages[:6]:
         final,ps=get_page(page)
         if ps is None: continue
@@ -163,8 +211,13 @@ def main():
     # Prefer the row with the most contact details for each SIREN, retaining the named director.
     df["_filled"]=df[["Website","E-mail général","Persoon","Persoonlijke zakelijke e-mail"]].fillna("").astype(str).apply(lambda x:(x.str.strip()!="").sum(),axis=1) if all(c in df.columns for c in ["E-mail général","Persoon","Persoonlijke zakelijke e-mail"]) else 0
     df=df.sort_values("_filled",ascending=False).drop_duplicates("SIREN",keep="first")
-    # Fixed-seed shuffle avoids repeatedly processing only alphabetically early companies.
-    df=df.sample(frac=1,random_state=20261205).reset_index(drop=True)
+    # Prioritise records that already carry a website or a public email; shuffle within tiers
+    # so the pilot spans the whole country rather than alphabetically early rows.
+    df["_has_site"]=df["Website"].astype(str).str.strip().ne("").astype(int)
+    email_cols=[x for x in ["E-mail général","Persoonlijke zakelijke e-mail"] if x in df.columns]
+    df["_has_email"]=df[email_cols].astype(str).apply(lambda x:x.str.strip().ne("")).any(axis=1).astype(int) if email_cols else 0
+    df["_tier"]=df["_has_site"]*2+df["_has_email"]
+    df=df.sample(frac=1,random_state=20261205).sort_values("_tier",ascending=False,kind="stable").reset_index(drop=True)
     print(f"INPUT files={len(files)} rows={sum(len(x) for x in frames)} unique_siren={len(df)} columns={len(df.columns)}",flush=True)
     candidates=[]; scanned=0
     for _,row in df.iterrows():
