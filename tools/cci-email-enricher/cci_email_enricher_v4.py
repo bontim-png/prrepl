@@ -14,7 +14,7 @@ PHONE_RE=re.compile(r"(?<!\d)(?:\+33|0)[ .-]?[1-9](?:[ .-]?\d{2}){4}(?!\d)")
 S=requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept-Language":"fr-FR,fr;q=0.9,en;q=0.6","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"})
 ROBOTS={}
-SOURCES=("bing_rss","google_html","mojeek_html","yahoo_rss","ddg_html")
+SOURCES=("bing_rss","google_html","mojeek_html")
 DIRECTORIES=("le-site-de.com","kompass.com","flatway.fr","immoplanete.fr","pappers.fr","societe.com","verif.com","annuaire-entreprises.data.gouv.fr","agenceimmo-france.fr","pagesjaunes.fr","fnaim.fr")
 BLOCKED=("facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","wikipedia.org","societe.com","pappers.fr","verif.com","pagesjaunes.fr","fnaim.fr","seloger.com","bienici.com","leboncoin.fr")
 COMMON={"agence","agences","immobilier","immobiliere","immobilieres","immobiliers","sarl","sas","sasu","eurl","entreprise","groupe","france","societe","cabinet","transaction","gestion","services","conseil","conseils","patrimoine"}
@@ -32,7 +32,7 @@ def same_domain(a,b):
     x,y=host(a),host(b)
     return bool(x and y and (x==y or x.endswith("."+y) or y.endswith("."+x)))
 def get(url,params=None,timeout=18):
-    r=S.get(url,params=params,timeout=timeout,allow_redirects=True);r.raise_for_status();return r
+    r=S.get(url,params=params,timeout=min(timeout,10),allow_redirects=True);r.raise_for_status();return r
 def parse_rss(content):
     out=[]
     try:
@@ -109,18 +109,20 @@ def directory_bridge(url,company,city,pc,siren):
     except Exception:pass
     return found
 def find_website(company,city,pc,siren,person,delay):
-    queries=[f'"{company}" "{pc}" "{city}" agence immobilière',f'"{company}" "{siren}"',f'"{company}" "{city}" contact email']
-    if person:queries.append(f'"{person}" "{company}" "{city}" agence immobilière')
-    cand={};errs=[];stats={};directory_emails=set();directory_sources=set()
+    queries=[f'"{company}" "{pc}" "{city}" agence immobilière',f'"{company}" "{siren}"']
+
+    cand={};errs=[];stats={};directory_emails=set();directory_sources=set();seen_directories=set()
     for q in queries:
         for src in SOURCES:
             try:
                 results=search_one(q,src);stats[src]=stats.get(src,0)+len(results)
-                for it in results:
+                for it in results[:8]:
                     u=clean_url(it.get("url",""))
                     if not u:continue
                     h=host(u);sc,hits=relevance(it,company,city,pc,siren,person)
                     if any(h==d or h.endswith("."+d) for d in DIRECTORIES):
+                        if u in seen_directories or len(seen_directories)>=2: continue
+                        seen_directories.add(u)
                         for b in directory_bridge(u,company,city,pc,siren):
                             directory_emails.update(b.get("directory_emails",[]))
                             if b.get("directory_emails"):directory_sources.add(u)
@@ -183,7 +185,7 @@ def crawl(site,max_pages,delay):
         time.sleep(delay)
     return {"status":"ok" if pages else "no_public_pages","emails":[{"email":e,"source":u} for e,u in emails.items()],"phones":sorted(phones),"pages":pages}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--input",required=True);p.add_argument("--output",required=True);p.add_argument("--max-companies",type=int,default=100);p.add_argument("--max-pages",type=int,default=8);p.add_argument("--delay",type=float,default=1.5);p.add_argument("--cache",default="cci_enrichment_v4.sqlite");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--input",required=True);p.add_argument("--output",required=True);p.add_argument("--max-companies",type=int,default=100);p.add_argument("--max-pages",type=int,default=4);p.add_argument("--delay",type=float,default=0.3);p.add_argument("--cache",default="cci_enrichment_v4.sqlite");a=p.parse_args()
     files=sorted(glob.glob(a.input))
     if not files:raise FileNotFoundError("Geen CSV-invoer gevonden: "+a.input)
     df=pd.concat([pd.read_csv(f,sep=";",dtype=str,encoding="utf-8-sig",keep_default_na=False,low_memory=False) for f in files],ignore_index=True).fillna("")
