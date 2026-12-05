@@ -45,7 +45,7 @@ def parse_rss(content):
 def unwrap(u):
     if u.startswith("//"):u="https:"+u
     p=urlsplit(u)
-    if p.path=="/url" and p.netloc.endswith("google.com"):return parse_qs(p.query).get("q",parse_qs(p.query).get("url",[""]))[0]
+    if p.path=="/url" and (not p.netloc or p.netloc.endswith("google.com")):return parse_qs(p.query).get("q",parse_qs(p.query).get("url",[""]))[0]
     if "duckduckgo.com" in p.netloc and p.path.startswith("/l/"):return parse_qs(p.query).get("uddg",[""])[0]
     return u
 def parse_html(html,source):
