@@ -9,6 +9,11 @@ on:
         default: "25"
         type: choice
         options: ["10", "25", "50"]
+  push:
+    branches: [main]
+    paths:
+      - "tools/cci-email-enricher/cci_email_enricher_v5_phase1.py"
+      - ".github/workflows/cci-enrichment-v5-phase1.yml"
   pull_request:
     branches: [main]
     paths:
