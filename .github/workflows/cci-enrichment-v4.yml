@@ -67,7 +67,7 @@ jobs:
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output "CCI_ENRICHMENT_V4_PILOT.csv" \
             --max-companies "${{ inputs.max_companies || '100' }}" \
-            --max-pages "${{ inputs.max_pages || '8' }}" \
+            --max-pages "${{ inputs.max_pages || '4' }}" \
             --delay "0.3"
       - name: Upload V4 pilot and diagnostics
         if: always()
