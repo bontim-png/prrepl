@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 
 S=requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
-EMAIL_RE=re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[\\w.-]+\\.[a-z]{2,24}")
+EMAIL_RE=re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,24}")
 BLOCK={"facebook.com","instagram.com","linkedin.com","pagesjaunes.fr","societe.com","pappers.fr","fnaim.fr","seloger.com","bienici.com","leboncoin.fr","youtube.com","google.com","bing.com","duckduckgo.com","brave.com","yahoo.com","annuaire-entreprises.data.gouv.fr","mappy.com"}
 GENERIC={"contact","accueil","agence","bonjour","info","administratif","administration","secretariat","location","transaction","vente","commercial","commerciale","direction","gestion","compta","support","webmaster","hello","office","team","equipe","reservation","booking","service","services","facturation","billing","privacy","rgpd"}
 ESTATE=("agence immobili","agent immobilier","transaction immobili","vente immobili","achat immobilier","location immobili","estimation immobili","biens immobiliers","annonces immobili","carte professionnelle","carte t","immobilier")
@@ -122,7 +122,7 @@ def discover(row):
         evidence=norm(" ".join(g["evidence"]))
         token_hits=sum(t in body for t in tokens)
         evidence_hits=sum(t in evidence for t in tokens)
-        exact_siren=bool(siren and re.search(r"(?<!\\d)"+re.escape(siren)+r"(?!\\d)",body))
+        exact_siren=bool(siren and re.search(r"(?<!\d)"+re.escape(siren)+r"(?!\d)",body))
         city_hit=bool(cityn and any(t in body for t in cityn.split() if len(t)>3))
         postcode_hit=bool(pc and pc in body)
         estate_hit=any(norm(t) in body for t in ESTATE)
@@ -177,7 +177,7 @@ def main():
     if not files:raise SystemExit("No input CSVs found")
     frames=[pd.read_csv(f,sep=";",dtype=str,encoding="utf-8-sig",keep_default_na=False,low_memory=False) for f in files]
     df=pd.concat(frames,ignore_index=True)
-    df=df[df["Bedrijfsnaam"].astype(str).str.strip().ne("") & df["SIREN"].astype(str).str.fullmatch(r"\\d{9}")]
+    df=df[df["Bedrijfsnaam"].astype(str).str.strip().ne("") & df["SIREN"].astype(str).str.fullmatch(r"\d{9}")]
     df["_filled"]=df[[c for c in ["Website","E-mail général","Persoon","Persoonlijke zakelijke e-mail"] if c in df]].astype(str).apply(lambda x:x.str.strip().ne("")).sum(axis=1)
     df=df.sort_values("_filled",ascending=False).drop_duplicates("SIREN",keep="first")
     tests=[x.strip() for x in a.test_sirens.split(",") if x.strip()]
