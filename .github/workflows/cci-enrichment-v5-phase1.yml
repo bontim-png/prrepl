@@ -51,7 +51,7 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v5_phase1.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v5_phase1 \
-            --max-companies "\${{ inputs.max_companies || '25' }}" \
+            --max-companies "${{ inputs.max_companies || '25' }}" \
             --delay 0.5
       - name: Upload phase 1 results
         if: always()
