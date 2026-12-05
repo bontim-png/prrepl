@@ -6,9 +6,9 @@ on:
       max_companies:
         description: "Aantal makelaars in pilot"
         required: true
-        default: "25"
+        default: "100"
         type: choice
-        options: ["10", "25", "50"]
+        options: ["25", "50", "100"]
   push:
     branches: [main]
     paths:
