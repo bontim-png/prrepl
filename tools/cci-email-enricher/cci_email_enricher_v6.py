@@ -89,7 +89,11 @@ def search_website(company,city,siren=""):
         name_match=bool(tokens and sum(t in body for t in tokens)>=max(1,min(2,len(tokens))))
         location_match=not city_tokens or any(t in body for t in city_tokens)
         activity_match=any(norm(t) in body for t in ESTATE_TERMS)
-        if name_match and location_match and activity_match:
+        # Registry commune and agency-facing commune can differ (e.g. La Moncelle/Bazeilles).
+        # Treat location as a confidence signal, not a hard rejection, when the company name
+        # and real-estate activity both match. An exact SIREN on the page is strongest evidence.
+        siren_match=bool(siren and re.search(r"(?<!\\d)"+re.escape(str(siren))+r"(?!\\d)",body))
+        if name_match and activity_match and (location_match or siren_match or len(tokens)>=2):
             return final or u
     return ""
 
