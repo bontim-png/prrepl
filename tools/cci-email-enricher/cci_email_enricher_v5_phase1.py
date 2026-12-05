@@ -82,13 +82,13 @@ def fetch_site(url):
     except requests.exceptions.Timeout: return None,"TIMEOUT",""
     except requests.exceptions.HTTPError as e: return None,"HTTP_"+str(e.response.status_code if e.response else "ERROR"),""
     except Exception as e: return None,"FETCH_"+type(e).__name__,""
-def validate(row, delay):
+def validate(row, delay, reg=None):
     siren = str(row.get("SIREN","")).strip()
     company = str(row.get("Bedrijfsnaam","")).strip()
     city = str(row.get("Gemeente","")).strip()
     postcode = str(row.get("Postcode","")).strip()
     url = clean_url(row.get("Website",""))
-    reg = registry(siren)
+    reg = reg or registry(siren)
     result = {
         "Bedrijfsnaam":company,"SIREN":siren,"Gemeente":city,"Postcode":postcode,
         "URL aangeleverd":url,"URL definitief":"","URL status":"",
@@ -160,16 +160,26 @@ def main():
     unique=df.drop_duplicates("SIREN").copy()
     # Pilot is restricted to companies with a supplied URL; no speculative URL search in phase 1.
     unique=unique[unique["Website"].astype(str).str.strip()!=""]
-    unique=unique.head(a.max_companies)
+    # Select real, active estate agencies first; the source export also contains unrelated companies.
+    eligible=[]
+    scanned=0
+    for _, row in unique.iterrows():
+        if len(eligible) >= a.max_companies or scanned >= 1500: break
+        scanned += 1
+        reg=registry(str(row.get("SIREN","")).strip())
+        if reg.get("status") == "A" and reg.get("naf") == "68.31Z":
+            eligible.append((row,reg))
+        if scanned % 100 == 0:
+            print(f"REGISTRY_SCAN scanned={scanned} eligible={len(eligible)}",flush=True)
     records=[]
-    for i,(_,row) in enumerate(unique.iterrows(),1):
-        rec=validate(row,a.delay);records.append(rec)
-        print(f"PHASE1 {i}/{len(unique)} {rec['SIREN']} {rec['Bedrijfsnaam']} => {rec['URL status']} ({rec['Reden']})",flush=True)
+    for i,(row,reg) in enumerate(eligible,1):
+        rec=validate(row,a.delay,reg);records.append(rec)
+        print(f"PHASE1 {i}/{len(eligible)} {rec['SIREN']} {rec['Bedrijfsnaam']} => {rec['URL status']} ({rec['Reden']})",flush=True)
     out=pd.DataFrame(records)
     import os
     os.makedirs(a.output_dir,exist_ok=True)
     for status,name in [("GOEDGEKEURD","01_url_goedgekeurd.csv"),("TWIJFEL","02_url_twijfel.csv"),("AFGEKEURD","03_url_afgekeurd.csv")]:
         out[out["URL status"]==status].to_csv(os.path.join(a.output_dir,name),index=False,sep=";",encoding="utf-8-sig",quoting=csv.QUOTE_MINIMAL)
     out.to_csv(os.path.join(a.output_dir,"00_volledige_controle.csv"),index=False,sep=";",encoding="utf-8-sig")
-    print("SUMMARY",out["URL status"].value_counts().to_dict(),flush=True)
+    print("SUMMARY",out["URL status"].value_counts().to_dict(),"registry_rows_scanned",scanned,flush=True)
 if __name__=="__main__": main()
