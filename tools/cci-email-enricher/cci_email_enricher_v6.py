@@ -12,8 +12,8 @@ S = requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (compatible; CCIResearchBot/2.0; public business contact research)",
                   "Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
 EMAIL_RE = re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,24}")
-BAD_EMAIL_DOMAINS = {"example.com","domain.com","email.com","sentry.io","wixpress.com"}
-GENERIC = {"contact","accueil","agence","bonjour","info","administratif","administration","secretariat","secretaire","location","transaction","vente","commercial","commerciale","direction","gestion","compta","comptabilite","support","webmaster"}
+BAD_EMAIL_DOMAINS = {"example.com","domain.com","email.com","sentry.io","wixpress.com","ovh.com","wemajin.com"}
+GENERIC = {"contact","accueil","agence","bonjour","info","administratif","administration","secretariat","secretaire","location","transaction","vente","commercial","commerciale","direction","gestion","compta","comptabilite","support","webmaster","hello","office","team","equipe","reservation","booking","sav","service","services","facturation","billing","privacy","rgpd"}
 ESTATE_TERMS = ("agence immobili","agent immobilier","transaction immobili","vente immobili","achat immobilier","location immobili","estimation immobili","biens immobiliers","annonces immobili","carte professionnelle","carte t")
 DIRECTORIES = {"facebook.com","instagram.com","linkedin.com","pagesjaunes.fr","societe.com","pappers.fr","fnaim.fr","seloger.com","bienici.com","leboncoin.fr","youtube.com","google.com","bing.com","annuaire-entreprises.data.gouv.fr"}
 def norm(s):
@@ -166,8 +166,8 @@ def collect(row,reg):
         text=ps.get_text(" ",strip=True)
         for a in ps.select('a[href^="mailto:"]'):
             em=a.get("href","")[7:].split("?")[0].strip().lower()
-            if EMAIL_RE.fullmatch(em): found.setdefault(em,[]).append((final,text))
-        for em in EMAIL_RE.findall(text): found.setdefault(em.lower(),[]).append((final,text))
+            if EMAIL_RE.fullmatch(em): found.setdefault(em,[]).append((final,text,"MAILTO"))
+        for em in EMAIL_RE.findall(text): found.setdefault(em.lower(),[]).append((final,text,"TEXT"))
         time.sleep(0.25)
     output=[]
     # Preserve addresses already present in the CCI export and retain their supplied source.
@@ -189,8 +189,15 @@ def collect(row,reg):
         if dom in BAD_EMAIL_DOMAINS or any(dom.endswith("."+d) for d in BAD_EMAIL_DOMAINS): continue
         if any(x in local for x in ("noreply","no-reply","donotreply","privacy","abuse","postmaster")): continue
         ctx=" ".join(x[1] for x in contexts)
+        site_host=host(base["Website"])
+        same_site=(dom==site_host or dom.endswith("."+site_host)) if site_host else False
+        free_mail_domains={"gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","yahoo.fr","yahoo.com","wanadoo.fr","orange.fr","free.fr","sfr.fr","laposte.net","icloud.com","aol.com"}
+        from_mailto=any(len(x)>2 and x[2]=="MAILTO" for x in contexts)
+        # Exclude supplier/hosting addresses and unrelated third-party domains.
+        if not same_site and not (dom in free_mail_domains and from_mailto): continue
         around_person=bool(person_tokens and all(t in norm(ctx) for t in person_tokens))
-        typ="PERSOONLIJK" if around_person and local not in GENERIC else "ALGEMEEN"
+        looks_personal=(local not in GENERIC and bool(re.fullmatch(r"[a-z][a-z0-9._-]{1,40}",local)) and not any(k in local for k in ("noreply","no-reply","donotreply","privacy","abuse","postmaster")))
+        typ="PERSOONLIJK" if around_person and looks_personal else ("PERSOONLIJK_KANDIDAAT" if looks_personal else "ALGEMEEN")
         source=contexts[0][0]
         output.append({"Bedrijfsnaam":company,"SIREN":siren,"Gemeente":city,"Persoon":person,"Functie":row.get("Functie",""),
                        "E-mail type":typ,"E-mailadres":em,"Website":base["Website"],"Bron e-mail":source,
@@ -210,6 +217,7 @@ def main():
     if any(c not in df.columns for c in required): raise SystemExit("Verplichte kolommen ontbreken: "+str(df.columns.tolist()))
     # Prefer the row with the most contact details for each SIREN, retaining the named director.
     df["_filled"]=df[["Website","E-mail général","Persoon","Persoonlijke zakelijke e-mail"]].fillna("").astype(str).apply(lambda x:(x.str.strip()!="").sum(),axis=1) if all(c in df.columns for c in ["E-mail général","Persoon","Persoonlijke zakelijke e-mail"]) else 0
+    df=df[df["Bedrijfsnaam"].astype(str).str.strip().ne("") & df["SIREN"].astype(str).str.fullmatch(r"\d{9}")]
     df=df.sort_values("_filled",ascending=False).drop_duplicates("SIREN",keep="first")
     # Prioritise records that already carry a website or a public email; shuffle within tiers
     # so the pilot spans the whole country rather than alphabetically early rows.
@@ -238,6 +246,7 @@ def main():
     edf.to_csv(os.path.join(a.output_dir,"01_emails_gevonden.csv"),index=False,sep=";",encoding="utf-8-sig")
     edf[edf.get("E-mail type",pd.Series(dtype=str))=="PERSOONLIJK"].to_csv(os.path.join(a.output_dir,"02_persoonlijke_emails.csv"),index=False,sep=";",encoding="utf-8-sig")
     edf[edf.get("E-mail type",pd.Series(dtype=str))=="ALGEMEEN"].to_csv(os.path.join(a.output_dir,"03_algemene_emails.csv"),index=False,sep=";",encoding="utf-8-sig")
+    edf[edf.get("E-mail type",pd.Series(dtype=str))=="PERSOONLIJK_KANDIDAAT"].to_csv(os.path.join(a.output_dir,"06_persoonlijke_kandidaten_te_verifieren.csv"),index=False,sep=";",encoding="utf-8-sig")
     rdf.to_csv(os.path.join(a.output_dir,"04_bedrijven_gecontroleerd.csv"),index=False,sep=";",encoding="utf-8-sig")
     if not rdf.empty:
         rdf[rdf["Resultaat"].str.contains("Geen website|Geen e-mailadres|niet bereikbaar",case=False)].to_csv(os.path.join(a.output_dir,"05_nog_te_onderzoeken.csv"),index=False,sep=";",encoding="utf-8-sig")
