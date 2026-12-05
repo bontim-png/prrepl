@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CCI V6: validate French estate agencies and collect publicly published business emails."""
+"""CCI V6.1: improve first-party website discovery and representative sampling."""
 import argparse, csv, glob, os, re, time, unicodedata
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urljoin, quote
@@ -38,15 +38,43 @@ def registry(siren):
         addr=" ".join(str(seat.get(k,"")) for k in ("numero_voie","type_voie","libelle_voie","code_postal","libelle_commune")).strip()
         return {"status":hit.get("etat_administratif",""),"naf":hit.get("activite_principale",""),"name":hit.get("nom_complet") or hit.get("nom_raison_sociale") or "","address":addr}
     except Exception as e: return {"status":"API_ERROR_"+type(e).__name__,"naf":"","name":"","address":""}
-def search_website(company,city):
-    q=quote((company+" "+city+" agence immobilière France").strip())
+def search_website(company,city,siren=""):
+    query=(company+" "+city+" agence immobilière site officiel "+siren).strip()
+    q=quote(query)
+    candidates=[]
+    # DuckDuckGo HTML results; inspect several link patterns because its markup varies.
     try:
         r=S.get("https://html.duckduckgo.com/html/?q="+q,timeout=20); r.raise_for_status()
         soup=BeautifulSoup(r.text,"html.parser")
-        for a in soup.select("a.result__a"):
+        for a in soup.select("a.result__a, a[data-testid='result-title-a'], a[href]"):
             u=clean_url(a.get("href",""))
-            if u and not blocked(u): return u
+            if u and not blocked(u) and host(u) not in {"duckduckgo.com"}:
+                candidates.append(u)
     except Exception: pass
+    # Bing RSS is a no-key fallback; only use first-party-looking domains.
+    try:
+        r=S.get("https://www.bing.com/search?format=rss&q="+q,timeout=20); r.raise_for_status()
+        soup=BeautifulSoup(r.text,"xml")
+        for item in soup.select("item"):
+            u=clean_url(item.link.get_text(strip=True) if item.link else "")
+            if u and not blocked(u): candidates.append(u)
+    except Exception: pass
+    # Validate candidate pages against company/city/activity before accepting them.
+    seen=set()
+    tokens=[x for x in norm(company).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","groupe"}]
+    city_tokens=[x for x in norm(city).split() if len(x)>2]
+    for u in candidates:
+        h=host(u)
+        if not h or h in seen: continue
+        seen.add(h)
+        final,soup=get_page(u)
+        if soup is None: continue
+        body=norm((soup.title.get_text(" ",strip=True) if soup.title else "")+" "+soup.get_text(" ",strip=True)[:12000])
+        name_match=bool(tokens and sum(t in body for t in tokens)>=max(1,min(2,len(tokens))))
+        location_match=not city_tokens or any(t in body for t in city_tokens)
+        activity_match=any(norm(t) in body for t in ESTATE_TERMS)
+        if name_match and location_match and activity_match:
+            return final or u
     return ""
 def get_page(url):
     try:
@@ -59,8 +87,8 @@ def get_page(url):
 def collect(row,reg):
     company=str(row.get("Bedrijfsnaam","")).strip(); city=str(row.get("Gemeente","")).strip()
     siren=str(row.get("SIREN","")).strip(); person=str(row.get("Persoon","")).strip()
-    url=clean_url(row.get("Website","")) or clean_url(row.get("URL source bedrijf",""))
-    if not url: url=search_website(company,city)
+    url=clean_url(row.get("Website",""))
+    if not url: url=search_website(company,city,siren)
     base={"Bedrijfsnaam":company,"SIREN":siren,"Gemeente":city,"Persoon":person,"Functie":row.get("Functie",""),
           "SIRENE status":reg["status"],"NAF":reg["naf"],"Website":url,"E-mail type":"","E-mailadres":"",
           "Bron e-mail": "", "Pagina titel":"","Controle datum":datetime.now(timezone.utc).isoformat(),"Resultaat":""}
@@ -135,6 +163,8 @@ def main():
     # Prefer the row with the most contact details for each SIREN, retaining the named director.
     df["_filled"]=df[["Website","E-mail général","Persoon","Persoonlijke zakelijke e-mail"]].fillna("").astype(str).apply(lambda x:(x.str.strip()!="").sum(),axis=1) if all(c in df.columns for c in ["E-mail général","Persoon","Persoonlijke zakelijke e-mail"]) else 0
     df=df.sort_values("_filled",ascending=False).drop_duplicates("SIREN",keep="first")
+    # Fixed-seed shuffle avoids repeatedly processing only alphabetically early companies.
+    df=df.sample(frac=1,random_state=20261205).reset_index(drop=True)
     print(f"INPUT files={len(files)} rows={sum(len(x) for x in frames)} unique_siren={len(df)} columns={len(df.columns)}",flush=True)
     candidates=[]; scanned=0
     for _,row in df.iterrows():
