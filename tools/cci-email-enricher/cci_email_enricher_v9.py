@@ -225,3 +225,5 @@ def main():
         (edf[edf["E-mail type"]==typ] if not edf.empty else pd.DataFrame()).to_csv(os.path.join(a.output_dir,name),sep=";",index=False,encoding="utf-8-sig")
     print(f"V9 SUMMARY companies={len(summary)} websites={sum(bool(x['Website']) for x in summary)} emails={len(edf)} personal={(edf['E-mail type']=='PERSOONLIJK').sum() if not edf.empty else 0} general={(edf['E-mail type']=='ALGEMEEN').sum() if not edf.empty else 0}",flush=True)
 if __name__=="__main__":main()
+
+# V9 pilot trigger: strict official-domain verification.
