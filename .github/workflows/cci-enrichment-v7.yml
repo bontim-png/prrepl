@@ -6,9 +6,9 @@ on:
       max_companies:
         description: "Number of agencies in the pilot"
         required: true
-        default: "100"
+        default: "2"
         type: choice
-        options: ["25", "50", "100"]
+        options: ["2", "25", "50", "100"]
   push:
     branches: [main]
     paths:
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   discover:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Validate source files
@@ -46,7 +46,7 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v7.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v7_results \
-            --max-companies "${{ inputs.max_companies || '100' }}" \
+            --max-companies "${{ inputs.max_companies || '2' }}" \
             --test-sirens "951022912,502333644"
       - name: Upload V7 results and evidence
         if: always()
