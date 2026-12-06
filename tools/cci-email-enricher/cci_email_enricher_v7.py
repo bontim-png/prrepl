@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CCI V7: multi-query website discovery, evidence scoring and first-party email extraction."""
+"""CCI V8: multi-provider website discovery, evidence capture and first-party email extraction."""
 import argparse, csv, glob, os, re, time, unicodedata, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urljoin, quote, parse_qs
@@ -65,12 +65,45 @@ def search_results(q):
                 box=a.find_parent(["div","tr"])
                 add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "", "ddg")
     except Exception as e: print("SEARCH ddg "+type(e).__name__,flush=True)
-    # Bing RSS is retained as a third independent provider.
+
+    # Qwant independent search index.
+    try:
+        r=S.get("https://www.qwant.com/",params={"q":q,"t":"web","locale":"fr_FR"},timeout=8);r.raise_for_status()
+        so=BeautifulSoup(r.text,"html.parser")
+        for a in so.select("a[href]"):
+            href=a.get("href","")
+            if href.startswith("http") and "qwant.com" not in (urlparse(href).hostname or ""):
+                box=a.find_parent(["article","div","li"])
+                add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "","qwant")
+    except Exception as e: print("SEARCH qwant "+type(e).__name__,flush=True)
+    # Yahoo independent search index.
+    try:
+        r=S.get("https://search.yahoo.com/search",params={"p":q},timeout=8);r.raise_for_status()
+        so=BeautifulSoup(r.text,"html.parser")
+        for a in so.select("a[href]"):
+            href=a.get("href","")
+            if href.startswith("http") and "yahoo.com" not in (urlparse(href).hostname or ""):
+                box=a.find_parent(["div","li"])
+                add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "","yahoo")
+    except Exception as e: print("SEARCH yahoo "+type(e).__name__,flush=True)
+    # Bing RSS structured provider.
     try:
         r=S.get("https://www.bing.com/search",params={"format":"rss","q":q},timeout=10);r.raise_for_status()
         root=ET.fromstring(r.content)
         for it in root.findall(".//item"):add(it.findtext("link",""),it.findtext("title",""),it.findtext("description",""),"bing-rss")
     except Exception as e: print("SEARCH bing "+type(e).__name__,flush=True)
+
+    unique={}
+    for item in found:
+        key=host(item["url"])
+        if not key: continue
+        if key not in unique: unique[key]=item
+        else:
+            old=unique[key]
+            old["engine"] += ","+item["engine"]
+            old["title"] = old["title"] or item["title"]
+            old["snippet"] = (old["snippet"]+" "+item["snippet"]).strip()[:900]
+    found=list(unique.values())
     print("SEARCH_RESULTS "+str(len(found))+" query="+q[:100],flush=True)
     return found
 def company_tokens(company):
@@ -85,10 +118,11 @@ def discover(row):
     # Broad, natural-language formulations work better with public search indexes than
     # fully quoted legal names. Keep the number of requests bounded for a 50+ pilot.
     queries += [
-      (f"{company} {city} agence immobiliere", "name-city"),
-      (f"{company} {siren} immobilier", "siren"),
+      (f'"{company}" "{city}" immobilier', "exact-name-city"),
+      (f'"{company}" {siren}', "exact-siren"),
+      (f'"{company}" contact agence immobiliere', "company-contact"),
     ]
-    if person: queries.append((f"{person} {company} immobilier", "person"))
+    if person: queries.append((f'"{person}" "{company}" agence immobiliere', "person-company"))
     candidates=[]
     if known:candidates.append({"url":known,"title":"","snippet":"","engine":"input","query_kind":"input"})
     for q,kind in queries:
@@ -107,7 +141,9 @@ def discover(row):
     tokens=company_tokens(company); cityn=norm(city); pc=norm(postcode)
     for h,g in grouped.items():
         final,so=page(g["url"])
-        if so is None:continue
+        if so is None:
+            scored.append({"SIREN":siren,"Bedrijfsnaam":company,"Gemeente":city,"Website candidate":g["url"],"Score":0,"Accepted":False,"Evidence":"page_unreachable","Page title":"","Search engines":",".join(sorted(g["engines"])),"Search queries":",".join(sorted(g["query_kinds"]))})
+            continue
         title=so.title.get_text(" ",strip=True) if so.title else ""
         body=norm(title+" "+so.get_text(" ",strip=True)[:50000])
         evidence=norm(" ".join(g["evidence"]))
@@ -115,16 +151,20 @@ def discover(row):
         token_hits=sum(t in body for t in tokens)
         evidence_hits=sum(t in evidence for t in tokens)
         domain_hits=sum(t in domain for t in tokens)
-        exact_siren=bool(siren and re.search(r"(?<!\\d)"+re.escape(siren)+r"(?!\\d)",body))
+        exact_siren=bool(siren and re.search(r"(?<!\d)"+re.escape(siren)+r"(?!\d)",body))
         city_hit=bool(cityn and any(t in body for t in cityn.split() if len(t)>3))
         postcode_hit=bool(pc and pc in body)
         estate_hit=any(norm(t) in body for t in ESTATE)
-        score=token_hits*2+evidence_hits+domain_hits*3+int(city_hit)+int(postcode_hit)+int(estate_hit)+int(exact_siren)*12
+        estate_context=sum(k in body for k in ("annonce","estimation","transaction","location","vente","biens","honoraires","carte professionnelle","mandat"))
+        estate_hit=estate_hit or estate_context>=2
+        score=token_hits*2+evidence_hits+domain_hits*3+int(city_hit)+int(postcode_hit)+int(estate_hit)*2+int(exact_siren)*15
         # Accept only when the website itself looks like an estate agency AND there is
         # meaningful identity evidence. Evidence can be in the domain, page, or search snippet.
-        identity=(exact_siren or token_hits>=2 or (token_hits+evidence_hits+domain_hits)>=2 or
+        identity=(exact_siren or token_hits>=2 or domain_hits>=1 or
+                  (token_hits+evidence_hits+domain_hits)>=3 or
                   (len(tokens)==1 and (token_hits or evidence_hits or domain_hits)))
-        valid=identity and estate_hit
+        agency_signal=estate_hit and (city_hit or postcode_hit or token_hits>=1 or domain_hits>=1 or exact_siren)
+        valid=identity and agency_signal
         reasons=";".join(x for x,b in [("SIREN exact",exact_siren),("company in page",token_hits>=2),("company in search/domain",evidence_hits+domain_hits>=2),("city",city_hit),("postcode",postcode_hit),("real-estate content",estate_hit)] if b)
         scored.append({"SIREN":siren,"Bedrijfsnaam":company,"Gemeente":city,"Website candidate":final or g["url"],"Score":score,"Accepted":valid,"Evidence":reasons,"Page title":title,"Search engines":",".join(sorted(g["engines"])),"Search queries":",".join(sorted(g["query_kinds"]))})
     scored.sort(key=lambda x:(x["Accepted"],x["Score"]),reverse=True)
@@ -164,7 +204,7 @@ def extract_emails(row,website):
     return out
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("--input",required=True);ap.add_argument("--output-dir",default="cci_v7_results")
+    ap.add_argument("--input",required=True);ap.add_argument("--output-dir",default="cci_v8_results")
     ap.add_argument("--max-companies",type=int,default=100);ap.add_argument("--max-scan",type=int,default=10000)
     ap.add_argument("--test-sirens",default="951022912,502333644")
     a=ap.parse_args()
@@ -181,7 +221,7 @@ def main():
     selected=pd.concat([fixed,rest]).head(a.max_companies)
     os.makedirs(a.output_dir,exist_ok=True)
     all_candidates=[];emails=[];summary=[]
-    print(f"V7 INPUT rows={sum(len(x) for x in frames)} unique_siren={len(df)} selected={len(selected)} forced_test_sirens={','.join(tests)}",flush=True)
+    print(f"V8 INPUT rows={sum(len(x) for x in frames)} unique_siren={len(df)} selected={len(selected)} forced_test_sirens={','.join(tests)}",flush=True)
     for i,(_,row) in enumerate(selected.iterrows(),1):
         company=str(row.get("Bedrijfsnaam",""));siren=str(row.get("SIREN",""))
         website,candidates=discover(row)
@@ -190,7 +230,7 @@ def main():
         emails.extend(got)
         status="website+email" if got else ("website-no-email" if website else "no-verified-website")
         summary.append({"SIREN":siren,"Bedrijfsnaam":company,"Gemeente":row.get("Gemeente",""),"Persoon":row.get("Persoon",""),"Website":website,"Aantal kandidaten":len(candidates),"E-mails":len(got),"Resultaat":status})
-        print(f"V7 {i}/{len(selected)} {siren} {company} candidates={len(candidates)} website={website or '-'} emails={len(got)}",flush=True)
+        print(f"V8 {i}/{len(selected)} {siren} {company} candidates={len(candidates)} website={website or '-'} emails={len(got)}",flush=True)
         time.sleep(.2)
     pd.DataFrame(summary).to_csv(os.path.join(a.output_dir,"01_bedrijven_en_websites.csv"),sep=";",index=False,encoding="utf-8-sig")
     pd.DataFrame(all_candidates).to_csv(os.path.join(a.output_dir,"02_website_kandidaten_met_bewijs.csv"),sep=";",index=False,encoding="utf-8-sig")
@@ -199,5 +239,5 @@ def main():
     edf.to_csv(os.path.join(a.output_dir,"03_emails_gevonden.csv"),sep=";",index=False,encoding="utf-8-sig")
     for typ,name in [("PERSOONLIJK","04_persoonlijke_emails.csv"),("ALGEMEEN","05_algemene_emails.csv"),("PERSOONLIJK_KANDIDAAT","06_persoonlijke_kandidaten.csv")]:
         (edf[edf["E-mail type"]==typ] if not edf.empty else pd.DataFrame()).to_csv(os.path.join(a.output_dir,name),sep=";",index=False,encoding="utf-8-sig")
-    print(f"V7 SUMMARY companies={len(summary)} websites={sum(bool(x['Website']) for x in summary)} emails={len(edf)} personal={(edf['E-mail type']=='PERSOONLIJK').sum() if not edf.empty else 0} general={(edf['E-mail type']=='ALGEMEEN').sum() if not edf.empty else 0}",flush=True)
+    print(f"V8 SUMMARY companies={len(summary)} websites={sum(bool(x['Website']) for x in summary)} emails={len(edf)} personal={(edf['E-mail type']=='PERSOONLIJK').sum() if not edf.empty else 0} general={(edf['E-mail type']=='ALGEMEEN').sum() if not edf.empty else 0}",flush=True)
 if __name__=="__main__":main()
