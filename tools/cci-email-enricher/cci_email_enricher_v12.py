@@ -33,7 +33,7 @@ def blocked(u):
     return any(h==d or h.endswith("."+d) for d in BLOCK)
 def fetch_page(u):
     try:
-        r=S.get(u,timeout=12,allow_redirects=True)
+        r=S.get(u,timeout=7,allow_redirects=True)
         r.raise_for_status()
         if "html" not in r.headers.get("Content-Type","").lower() or len(r.content)>3500000:return "",None
         so=BeautifulSoup(r.content[:2500000],"html.parser")
@@ -46,7 +46,7 @@ def api_company(row):
     queries=[siren, str(row.get("Bedrijfsnaam","")).strip()+" "+str(row.get("Gemeente","")).strip()]
     for q in queries:
         try:
-            r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":q,"per_page":10},timeout=20)
+            r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":q,"per_page":10},timeout=8)
             r.raise_for_status(); data=r.json()
             for item in data.get("results",[]):
                 if str(item.get("siren",""))==siren:
@@ -81,17 +81,16 @@ def extract_search_links(q):
     def add(u,title="",engine=""):
         u=clean_url(u)
         if u and not blocked(u):out.append({"url":u,"title":title,"engine":engine,"query":q})
+    # Keep only providers that were responsive in the pilot logs.
+    # Slow/blocked providers (Ecosia, Mojeek, Google, DDG) caused repeated
+    # HTTP errors and long connection timeouts on GitHub runners.
     providers=[
       ("bing-rss","https://www.bing.com/search",{"format":"rss","q":q}),
-      ("ecosia","https://www.ecosia.org/search",{"q":q}),
       ("startpage","https://www.startpage.com/sp/search",{"query":q}),
-      ("mojeek","https://www.mojeek.com/search",{"q":q}),
-      ("google","https://www.google.com/search",{"q":q,"num":10,"hl":"fr"}),
-      ("ddg","https://html.duckduckgo.com/html/",{"q":q}),
     ]
     for engine,url,params in providers:
         try:
-            r=S.get(url,params=params,timeout=12);r.raise_for_status()
+            r=S.get(url,params=params,timeout=6);r.raise_for_status()
             if engine=="bing-rss":
                 import xml.etree.ElementTree as ET
                 root=ET.fromstring(r.content)
@@ -149,14 +148,10 @@ def discover(row):
     city=str(row.get("Gemeente","")).strip()
     pc=str(row.get("Postcode","")).strip()
     address=str(row.get("Adresse","") or row.get("address","")).strip()
+    # Three high-intent queries instead of eight broad queries per company.
     queries=[f'"{company}" "{city}" agence immobiliere site officiel contact',
-             f'"{company}" "{pc}" immobilier email contact',
              f'"{company}" {siren} immobilier contact',
-             f'"{company}" "mentions legales" email',
-             f'"{company}" "contact@"',
-             f'"{company}" "accueil@" OR "info@" OR "agence@"',
-             f'"{company}" "coordonnees" agence immobiliere']
-    if address: queries.append(f'"{company}" "{address}" immobilier')
+             f'"{company}" "contact@" OR "accueil@" OR "info@" OR "agence@"']
     for q in queries:
         candidates.extend(extract_search_links(q));time.sleep(.2)
     unique={}
@@ -217,6 +212,16 @@ def main():
     selected=pd.concat([df[df.SIREN.isin(tests)],df[~df.SIREN.isin(tests)].head(max(0,a.max_companies-len(tests)))]).drop_duplicates("SIREN").head(a.max_companies)
     os.makedirs(a.output_dir,exist_ok=True)
     company_rows=[];api_rows=[];candidate_rows=[];email_rows=[]
+    def save_checkpoint():
+        # Atomic per-company checkpoint: if GitHub stops the job, completed
+        # records remain available for the artifact upload step.
+        outputs=[("01_bedrijven.csv",company_rows),("02_officiele_bedrijfsgegevens.csv",api_rows),
+                 ("03_website_kandidaten.csv",candidate_rows),("04_emails.csv",email_rows)]
+        for filename,data in outputs:
+            target=os.path.join(a.output_dir,filename)
+            temp=target+".tmp"
+            pd.DataFrame(data).to_csv(temp,sep=";",index=False,encoding="utf-8-sig")
+            os.replace(temp,target)
     print(f"V12 START input_rows={sum(len(x) for x in frames)} unique_siren={len(df)} selected={len(selected)}",flush=True)
     for i,(_,row) in enumerate(selected.iterrows(),1):
         item,api_status=api_company(row)
@@ -224,16 +229,16 @@ def main():
         kind=agency_type(item)
         if kind.startswith("EXCLURE"):
             company_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"Gemeente":row.get("Gemeente",""),"Persoon":row.get("Persoon",""),"API status":api_status,"Type organisme":kind,"Website":"","Websites geverifieerd":0,"E-mails":0,"Status":"EXCLUDED_NOT_CONFIRMED_AS_AGENCY"})
-            print(f"V12 {i}/{len(selected)} {row['SIREN']} api={api_status} naf={kind} excluded",flush=True)
+            save_checkpoint()
+            print(f"V12 {i}/{len(selected)} {row['SIREN']} api={api_status} naf={kind} excluded CHECKPOINT_SAVED",flush=True)
             continue
         website,sites=discover(row)
         candidate_rows.extend([{ "SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],**x} for x in sites])
         found=emails_on_site(row,website)
         email_rows.extend(found)
         company_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"Gemeente":row.get("Gemeente",""),"Persoon":row.get("Persoon",""),"API status":api_status,"Type organisme":kind,"Website":website,"Websites geverifieerd":sum(bool(x["Verified"]) for x in sites),"E-mails":len(found),"Status":"WEBSITE+EMAIL" if found else ("WEBSITE" if website else "API_ONLY" if item else "UNRESOLVED")})
-        print(f"V11 {i}/{len(selected)} {row['SIREN']} api={api_status} candidates={len(sites)} website={website or '-'} emails={len(found)}",flush=True)
-        time.sleep(.2)
-    for name,data in [("01_bedrijven.csv",company_rows),("02_officiele_bedrijfsgegevens.csv",api_rows),("03_website_kandidaten.csv",candidate_rows),("04_emails.csv",email_rows)]:
-        pd.DataFrame(data).to_csv(os.path.join(a.output_dir,name),sep=";",index=False,encoding="utf-8-sig")
+        save_checkpoint()
+        print(f"V12 {i}/{len(selected)} {row['SIREN']} api={api_status} candidates={len(sites)} website={website or '-'} emails={len(found)} CHECKPOINT_SAVED",flush=True)
+        time.sleep(.1)
     print("V12 SUMMARY companies=%d api_confirmed=%d websites=%d emails=%d"%(len(company_rows),sum(x["API status"]=="SIREN_EXACT" for x in api_rows),sum(bool(x["Website"]) for x in company_rows),len(email_rows)),flush=True)
 if __name__=="__main__":main()
