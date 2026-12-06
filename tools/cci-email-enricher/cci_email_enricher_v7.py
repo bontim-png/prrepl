@@ -42,43 +42,36 @@ def search_results(q):
         u=urlclean(u)
         if u and not blocked(u):
             found.append({"url":u,"title":title,"snippet":snippet,"engine":engine})
-    # Google HTML
+    # Google: parse all external result links, not only one fragile DOM layout.
     try:
-        r=S.get("https://www.google.com/search",params={"q":q,"num":10,"hl":"fr"},timeout=15);r.raise_for_status()
+        r=S.get("https://www.google.com/search",params={"q":q,"num":10,"hl":"fr"},timeout=10);r.raise_for_status()
         so=BeautifulSoup(r.text,"html.parser")
-        for a in so.select("a"):
+        for a in so.select("a[href]"):
             href=a.get("href","")
             if href.startswith("/url?"):href=parse_qs(urlparse(href).query).get("q",[""])[0]
-            if href.startswith("http"):
+            if href.startswith("http") and not (urlparse(href).hostname or "").endswith("google.com"):
                 box=a.find_parent(["div","li"])
                 add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "", "google")
     except Exception as e: print("SEARCH google "+type(e).__name__,flush=True)
-    # DuckDuckGo HTML and lite
-    for endpoint,selector,engine in [
-        ("https://html.duckduckgo.com/html/","a.result__a","ddg"),
-        ("https://lite.duckduckgo.com/lite/","a.result-link","ddg-lite")]:
-        try:
-            r=S.get(endpoint,params={"q":q},timeout=15);r.raise_for_status();so=BeautifulSoup(r.text,"html.parser")
-            for a in so.select(selector):
-                href=a.get("href","")
-                if "duckduckgo.com" in (urlparse(href).hostname or ""):href=parse_qs(urlparse(href).query).get("uddg",[href])[0]
-                box=a.find_parent(["tr","div"])
-                add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "",engine)
-        except Exception as e: print("SEARCH "+engine+" "+type(e).__name__,flush=True)
-    # Bing RSS (RSS links are direct URLs)
+    # DuckDuckGo HTML: selector-independent external link extraction.
     try:
-        r=S.get("https://www.bing.com/search",params={"format":"rss","q":q},timeout=15);r.raise_for_status()
+        r=S.get("https://html.duckduckgo.com/html/",params={"q":q},timeout=10);r.raise_for_status()
+        so=BeautifulSoup(r.text,"html.parser")
+        for a in so.select("a[href]"):
+            href=a.get("href","")
+            if "duckduckgo.com" in (urlparse(href).hostname or ""):
+                href=parse_qs(urlparse(href).query).get("uddg",[href])[0]
+            if href.startswith("http") and "duckduckgo.com" not in (urlparse(href).hostname or ""):
+                box=a.find_parent(["div","tr"])
+                add(href,a.get_text(" ",strip=True),box.get_text(" ",strip=True)[:500] if box else "", "ddg")
+    except Exception as e: print("SEARCH ddg "+type(e).__name__,flush=True)
+    # Bing RSS is retained as a third independent provider.
+    try:
+        r=S.get("https://www.bing.com/search",params={"format":"rss","q":q},timeout=10);r.raise_for_status()
         root=ET.fromstring(r.content)
         for it in root.findall(".//item"):add(it.findtext("link",""),it.findtext("title",""),it.findtext("description",""),"bing-rss")
     except Exception as e: print("SEARCH bing "+type(e).__name__,flush=True)
-    # Brave HTML
-    try:
-        r=S.get("https://search.brave.com/search",params={"q":q,"source":"web"},timeout=15);r.raise_for_status()
-        so=BeautifulSoup(r.text,"html.parser")
-        for a in so.select("a[href]"):
-            h=a.get("href","")
-            if h.startswith("http"):add(h,a.get_text(" ",strip=True),"","brave")
-    except Exception as e: print("SEARCH brave "+type(e).__name__,flush=True)
+    print("SEARCH_RESULTS "+str(len(found))+" query="+q[:100],flush=True)
     return found
 def company_tokens(company):
     return [t for t in norm(company).split() if len(t)>2 and t not in {"agence","immobilier","immobiliere","immobiliers","groupe","sarl","sas","sasu","eurl","societe","societe"}]
@@ -89,22 +82,20 @@ def discover(row):
     known=urlclean(row.get("Website",""))
     queries=[]
     if known: queries.append(("input website "+known, "input"))
-    # Multiple independent formulations: legal identifier, brand/name, director, location.
+    # Broad, natural-language formulations work better with public search indexes than
+    # fully quoted legal names. Keep the number of requests bounded for a 50+ pilot.
     queries += [
-      ('"'+siren+'" "'+company+'"', "siren"),
-      ('"'+company+'" "'+city+'" agence immobilière', "name-city"),
-      ('"'+company+'" site officiel immobilier', "name"),
+      (f"{company} {city} agence immobiliere", "name-city"),
+      (f"{company} {siren} immobilier", "siren"),
     ]
-    if person:queries.append(('"'+person+'" "'+company+'" immobilier', "person"))
-    if postcode:queries.append(('"'+company+'" '+postcode+' immobilier', "postcode"))
+    if person: queries.append((f"{person} {company} immobilier", "person"))
     candidates=[]
-    if known:candidates.append({"url":known,"title":"","snippet":"","engine":"input"})
+    if known:candidates.append({"url":known,"title":"","snippet":"","engine":"input","query_kind":"input"})
     for q,kind in queries:
         if kind=="input":continue
         for item in search_results(q):
             item["query_kind"]=kind;candidates.append(item)
-        time.sleep(.25)
-    # Deduplicate domains; preserve multiple search evidence strings.
+        time.sleep(.15)
     grouped={}
     for c in candidates:
         h=host(c["url"])
@@ -120,17 +111,21 @@ def discover(row):
         title=so.title.get_text(" ",strip=True) if so.title else ""
         body=norm(title+" "+so.get_text(" ",strip=True)[:50000])
         evidence=norm(" ".join(g["evidence"]))
+        domain=norm(h)
         token_hits=sum(t in body for t in tokens)
         evidence_hits=sum(t in evidence for t in tokens)
-        exact_siren=bool(siren and re.search(r"(?<!\d)"+re.escape(siren)+r"(?!\d)",body))
+        domain_hits=sum(t in domain for t in tokens)
+        exact_siren=bool(siren and re.search(r"(?<!\\d)"+re.escape(siren)+r"(?!\\d)",body))
         city_hit=bool(cityn and any(t in body for t in cityn.split() if len(t)>3))
         postcode_hit=bool(pc and pc in body)
         estate_hit=any(norm(t) in body for t in ESTATE)
-        # Evidence score: exact SIREN is decisive; otherwise require company identity + real estate content.
-        score=token_hits*2+evidence_hits+int(city_hit)+int(postcode_hit)+int(estate_hit)+int(exact_siren)*12
-        identity=(exact_siren or (len(tokens)>=2 and token_hits>=2) or (len(tokens)==1 and token_hits==1 and evidence_hits>=1))
+        score=token_hits*2+evidence_hits+domain_hits*3+int(city_hit)+int(postcode_hit)+int(estate_hit)+int(exact_siren)*12
+        # Accept only when the website itself looks like an estate agency AND there is
+        # meaningful identity evidence. Evidence can be in the domain, page, or search snippet.
+        identity=(exact_siren or token_hits>=2 or (token_hits+evidence_hits+domain_hits)>=2 or
+                  (len(tokens)==1 and (token_hits or evidence_hits or domain_hits)))
         valid=identity and estate_hit
-        reasons=";".join(x for x,b in [("SIREN exact",exact_siren),("company tokens",token_hits>=2),("city",city_hit),("postcode",postcode_hit),("real-estate content",estate_hit)] if b)
+        reasons=";".join(x for x,b in [("SIREN exact",exact_siren),("company in page",token_hits>=2),("company in search/domain",evidence_hits+domain_hits>=2),("city",city_hit),("postcode",postcode_hit),("real-estate content",estate_hit)] if b)
         scored.append({"SIREN":siren,"Bedrijfsnaam":company,"Gemeente":city,"Website candidate":final or g["url"],"Score":score,"Accepted":valid,"Evidence":reasons,"Page title":title,"Search engines":",".join(sorted(g["engines"])),"Search queries":",".join(sorted(g["query_kinds"]))})
     scored.sort(key=lambda x:(x["Accepted"],x["Score"]),reverse=True)
     best=next((x for x in scored if x["Accepted"]),None)
