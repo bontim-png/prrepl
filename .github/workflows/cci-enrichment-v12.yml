@@ -1,0 +1,54 @@
+name: CCI V12 - verified general agency inboxes
+on:
+  workflow_dispatch:
+    inputs:
+      max_companies:
+        description: "Pilot size"
+        required: true
+        default: "25"
+        type: choice
+        options: ["10", "25", "50", "100"]
+  push:
+    branches: [main]
+    paths:
+      - "tools/cci-email-enricher/cci_email_enricher_v12.py"
+      - ".github/workflows/cci-enrichment-v12.yml"
+permissions:
+  contents: read
+concurrency:
+  group: cci-enrichment-v12
+  cancel-in-progress: true
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source files
+        run: |
+          set -euo pipefail
+          for n in 1 2 3; do
+            test -s "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel$n.csv"
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check pandas requests beautifulsoup4
+      - name: Compile and run V12 pilot
+        run: |
+          set -euo pipefail
+          python -m py_compile tools/cci-email-enricher/cci_email_enricher_v12.py
+          python tools/cci-email-enricher/cci_email_enricher_v12.py \
+            --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
+            --output-dir cci_v12_results \
+            --max-companies "${{ inputs.max_companies || '25' }}" \
+            --test-sirens "951022912,502333644"
+      - name: Upload V12 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cci-v12-general-emails-pilot
+          path: cci_v12_results/
+          if-no-files-found: warn
+          retention-days: 30
