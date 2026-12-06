@@ -5,7 +5,7 @@ on:
       max_companies:
         description: "Pilot size"
         required: true
-        default: "25"
+        default: "100"
         type: choice
         options: ["10", "25", "50", "100"]
   push:
@@ -42,7 +42,7 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v12.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v12_results \
-            --max-companies "${{ inputs.max_companies || '25' }}" \
+            --max-companies "${{ inputs.max_companies || '100' }}" \
             --test-sirens "951022912,502333644"
       - name: Upload V12 results
         if: always()
