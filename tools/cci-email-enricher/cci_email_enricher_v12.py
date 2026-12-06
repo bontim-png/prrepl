@@ -137,7 +137,7 @@ def score_site(row,c):
     score=hit*5+domain_hit*7+int(siren_hit)*15+int(city_hit)*3+len(estate)*3
     return {**c,"Final URL":final or c["url"],"Score":score,"Verified":verified,"Reason":";".join((["SIREN"] if siren_hit else [])+(["company name"] if hit>=2 else [])+(["domain match"] if domain_hit else [])+(["city"] if city_hit else [])+(["estate content"] if estate else [])),"Title":title}
 
- _nominatim_last = 0.0
+_nominatim_last = 0.0
 def osm_website_candidates(row):
     """Second discovery route: public OSM business listings, throttled to Nominatim's 1 req/sec policy."""
     global _nominatim_last
