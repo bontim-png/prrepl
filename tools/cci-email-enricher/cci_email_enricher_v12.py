@@ -148,15 +148,14 @@ def discover(row):
     company=str(row.get("Bedrijfsnaam","")).strip()
     city=str(row.get("Gemeente","")).strip()
     pc=str(row.get("Postcode","")).strip()
-    manager=str(row.get("Persoon","")).strip()
     address=str(row.get("Adresse","") or row.get("address","")).strip()
-    queries=[f'"{company}" "{city}" agence immobiliere site officiel',
-             f'"{company}" "{pc}" immobilier contact',
-             f'"{company}" {siren} immobilier',
-             f'"{company}" "{manager}" immobilier',
-             f'"{manager}" "{city}" agence immobiliere',
-             f'"{company}" "mentions legales"',
-             f'"{company}" "carte professionnelle" immobilier']
+    queries=[f'"{company}" "{city}" agence immobiliere site officiel contact',
+             f'"{company}" "{pc}" immobilier email contact',
+             f'"{company}" {siren} immobilier contact',
+             f'"{company}" "mentions legales" email',
+             f'"{company}" "contact@"',
+             f'"{company}" "accueil@" OR "info@" OR "agence@"',
+             f'"{company}" "coordonnees" agence immobiliere']
     if address: queries.append(f'"{company}" "{address}" immobilier')
     for q in queries:
         candidates.extend(extract_search_links(q));time.sleep(.2)
