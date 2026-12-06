@@ -8,9 +8,9 @@ import requests
 from bs4 import BeautifulSoup
 
 S=requests.Session()
-S.headers.update({"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
+S.headers.update({"User-Agent":"PRREPL-CCI-Agency-Research/1.3 (public business contact verification)","Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
 EMAIL_RE=re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,24}")
-BLOCK={"facebook.com","instagram.com","linkedin.com","pagesjaunes.fr","societe.com","pappers.fr","fnaim.fr","seloger.com","bienici.com","leboncoin.fr","youtube.com","google.com","bing.com","duckduckgo.com","brave.com","yahoo.com","annuaire-entreprises.data.gouv.fr","mappy.com","qwant.com","apps.apple.com","play.google.com","wikipedia.org","welcometothejungle.com","net1901.org","lesentreprises.com","118000.fr","welipro.com","viadeo.com","yelp.com","tripadvisor.com","kompass.com","verif.com","manageo.fr","entreprises.lefigaro.fr","ecosia.org","startpage.com","mojeek.com","britannica.com","wikiwand.com","wordhippo.com","dictionary.cambridge.org","merriam-webster.com","reddit.com","x.com","twitter.com","tiktok.com","pinterest.com","dailymotion.com","crunchbase.com","rocketreach.co","wiza.co","signalhire.com","zoominfo.com","glassdoor.com","indeed.com"}
+BLOCK={"facebook.com","instagram.com","linkedin.com","pagesjaunes.fr","societe.com","pappers.fr","fnaim.fr","seloger.com","bienici.com","leboncoin.fr","youtube.com","google.com","bing.com","duckduckgo.com","brave.com","yahoo.com","annuaire-entreprises.data.gouv.fr","mappy.com","qwant.com","apps.apple.com","play.google.com","wikipedia.org","welcometothejungle.com","net1901.org","lesentreprises.com","118000.fr","welipro.com","viadeo.com","yelp.com","tripadvisor.com","kompass.com","verif.com","manageo.fr","entreprises.lefigaro.fr","ecosia.org","startpage.com","mojeek.com","mastodon.social","microsoftedge.microsoft.com","microsoft.com","support.microsoft.com","learn.microsoft.com","explore.microsoft.com","britannica.com","wikiwand.com","wordhippo.com","dictionary.cambridge.org","merriam-webster.com","reddit.com","x.com","twitter.com","tiktok.com","pinterest.com","dailymotion.com","crunchbase.com","rocketreach.co","wiza.co","signalhire.com","zoominfo.com","glassdoor.com","indeed.com"}
 GENERIC={"contact","contacts","accueil","agence","agences","bonjour","info","informations","administratif","administration","secretariat","secretaire","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","commerciales","direction","gestion","gestionlocative","compta","comptabilite","support","webmaster","hello","office","team","equipe","reservation","reservations","booking","service","services","facturation","billing","estimation","estimations","syndic","immobilier","immobiliere"}
 FREE={"gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","yahoo.fr","yahoo.com","wanadoo.fr","orange.fr","free.fr","sfr.fr","laposte.net","icloud.com","aol.com"}
 ESTATE=("agence immobiliere","agent immobilier","transaction immobiliere","vente immobiliere","achat immobilier","location immobiliere","estimation immobiliere","biens immobiliers","annonces immobilieres","carte professionnelle","carte t","honoraires")
@@ -137,6 +137,48 @@ def score_site(row,c):
     score=hit*5+domain_hit*7+int(siren_hit)*15+int(city_hit)*3+len(estate)*3
     return {**c,"Final URL":final or c["url"],"Score":score,"Verified":verified,"Reason":";".join((["SIREN"] if siren_hit else [])+(["company name"] if hit>=2 else [])+(["domain match"] if domain_hit else [])+(["city"] if city_hit else [])+(["estate content"] if estate else [])),"Title":title}
 
+ _nominatim_last = 0.0
+def osm_website_candidates(row):
+    """Second discovery route: public OSM business listings, throttled to Nominatim's 1 req/sec policy."""
+    global _nominatim_last
+    company=str(row.get("Bedrijfsnaam","")).strip()
+    city=str(row.get("Gemeente","")).strip()
+    pc=str(row.get("Postcode","")).strip()
+    if not company:return []
+    wait=max(0.0,1.1-(time.monotonic()-_nominatim_last))
+    if wait:time.sleep(wait)
+    q=" ".join(x for x in (company,city,pc,"France") if x)
+    try:
+        r=S.get("https://nominatim.openstreetmap.org/search",params={
+            "q":q,"format":"jsonv2","addressdetails":1,"extratags":1,
+            "namedetails":1,"limit":5,"countrycodes":"fr"
+        },timeout=10)
+        _nominatim_last=time.monotonic()
+        r.raise_for_status()
+        out=[]
+        for item in r.json():
+            tags=item.get("extratags") or {}
+            names=" ".join([str(item.get("name",""))]+[str(v) for v in (item.get("namedetails") or {}).values()])
+            name_tokens=tokens(company)
+            hits=sum(t in norm(names) for t in name_tokens)
+            address=item.get("address") or {}
+            loc=norm(" ".join(str(address.get(k,"")) for k in ("city","town","village","municipality","county","postcode")))
+            city_hit=bool(city and any(t in loc for t in norm(city).split() if len(t)>3))
+            pc_hit=bool(pc and pc in loc)
+            estate_tag=(tags.get("office")=="estate_agent" or tags.get("shop")=="estate_agent")
+            if not (estate_tag or hits>=2 or (hits>=1 and (city_hit or pc_hit))):continue
+            website=clean_url(tags.get("website") or tags.get("contact:website") or tags.get("url") or "")
+            if not website or blocked(website):continue
+            out.append({"url":website,"title":names,"engine":"openstreetmap_nominatim",
+                        "query":q,"osm_type":item.get("osm_type",""),
+                        "osm_id":item.get("osm_id",""),"osm_office":tags.get("office",""),
+                        "osm_shop":tags.get("shop",""),"osm_name_hits":hits,
+                        "osm_city_match":city_hit,"osm_postcode_match":pc_hit})
+        return out
+    except Exception as e:
+        print("OSM_NOMINATIM "+type(e).__name__+" "+company[:50],flush=True)
+        return []
+
 def discover(row):
     siren=str(row.get("SIREN",""))
     candidates=[]
@@ -154,12 +196,17 @@ def discover(row):
              f'"{company}" "contact@" OR "accueil@" OR "info@" OR "agence@"']
     for q in queries:
         candidates.extend(extract_search_links(q));time.sleep(.2)
+    # Independent route to an agency's own domain via public OSM place listings.
+    candidates.extend(osm_website_candidates(row))
     unique={}
     for c in candidates:
         h=host(c["url"])
         if h:
             if h not in unique:unique[h]=c
-            else:unique[h]["engine"]+=","+c["engine"]
+            else:
+                unique[h]["engine"]+=","+c["engine"]
+                for key in ("osm_type","osm_id","osm_office","osm_shop","osm_name_hits","osm_city_match","osm_postcode_match"):
+                    if key in c:unique[h][key]=c[key]
     scored=[score_site(row,c) for c in unique.values()]
     scored.sort(key=lambda x:(x["Verified"],x["Score"]),reverse=True)
     best=next((x for x in scored if x["Verified"]),None)
