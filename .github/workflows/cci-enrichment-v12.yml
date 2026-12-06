@@ -1,4 +1,4 @@
-name: CCI V12 - verified general agency inboxes
+name: CCI V12 - checkpointed general agency inboxes
 on:
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 concurrency:
   group: cci-enrichment-v12
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   enrich:
     runs-on: ubuntu-latest
@@ -44,7 +44,7 @@ jobs:
             --output-dir cci_v12_results \
             --max-companies "${{ inputs.max_companies || '100' }}" \
             --test-sirens "951022912,502333644"
-      - name: Upload V12 results
+      - name: Upload checkpointed V12 results
         if: always()
         uses: actions/upload-artifact@v4
         with:
