@@ -3,11 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       max_companies:
-        description: "Pilot size"
+        description: "Batch size"
+        required: true
+        default: "500"
+        type: choice
+        options: ["100", "250", "500", "1000"]
+      offset:
+        description: "Start position in the deduplicated CCI company list"
         required: true
         default: "100"
-        type: choice
-        options: ["10", "25", "50", "100"]
+        type: string
   push:
     branches: [main]
     paths:
@@ -42,8 +47,8 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v12.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v12_results \
-            --max-companies "${{ inputs.max_companies || '100' }}" \
-            --test-sirens "951022912,502333644"
+            --max-companies "${{ inputs.max_companies || '500' }}" \
+            --offset "${{ inputs.offset || '100' }}"
       - name: Upload checkpointed V12 results
         if: always()
         uses: actions/upload-artifact@v4
