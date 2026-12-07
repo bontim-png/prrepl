@@ -105,7 +105,7 @@ jobs:
           retention-days: 30
 
       - name: Continue with next batch
-        if: success() && (inputs.auto_continue || github.event_name == 'push')
+        if: false
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,7 +131,7 @@ jobs:
           if [ "$more" = "false" ]; then
             mkdir -p cci_v14_final
             python - <<'PY'
-          import glob, os, pandas as pd
+          import glob, pandas as pd
           mapping = {
             "01_company_status.csv": "01_ALL_COMPANIES.csv",
             "02_verified_general_emails.csv": "02_ALL_VERIFIED_GENERAL_EMAILS.csv",
