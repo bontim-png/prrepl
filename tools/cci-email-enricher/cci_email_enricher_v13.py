@@ -219,6 +219,8 @@ def read_source(pattern):
  df=pd.concat(fs,ignore_index=True)
  if "SIREN" not in df or "Bedrijfsnaam" not in df:raise RuntimeError("SIREN/Bedrijfsnaam kolom ontbreekt")
  df=df[df.SIREN.map(lambda x:len(digits(x))==9)&df.Bedrijfsnaam.str.strip().ne("")].copy()
+ country_col=next((c for c in ("Land","Pays","Country") if c in df.columns),None)
+ if country_col: df=df[df[country_col].str.strip().str.upper().isin(("FRANCE","FR","FRA"))].copy()
  df["SIREN"]=df.SIREN.map(digits)
  return df.drop_duplicates("SIREN",keep="first").reset_index(drop=True),files
 def checkpoint(out,companies,emails,evidence,sites):
