@@ -1,0 +1,22 @@
+{
+  "source_files": [
+    "data/cci-france/annuaire_test_deel_01.csv",
+    "data/cci-france/annuaire_test_deel_02.csv",
+    "data/cci-france/annuaire_test_deel_03.csv",
+    "data/cci-france/annuaire_test_deel_04.csv",
+    "data/cci-france/annuaire_test_deel_05.csv",
+    "data/cci-france/annuaire_test_deel_06.csv",
+    "data/cci-france/annuaire_test_deel_07.csv",
+    "data/cci-france/annuaire_test_deel_08.csv",
+    "data/cci-france/annuaire_test_deel_09.csv",
+    "data/cci-france/annuaire_test_deel_10.csv"
+  ],
+  "source_agency_rows": 166550,
+  "unique_companies": 103700,
+  "offset": 10,
+  "limit": 10,
+  "processed_companies": 10,
+  "next_offset": 20,
+  "has_more": true,
+  "source_row_count_in_batch": 10
+}
