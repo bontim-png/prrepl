@@ -2,6 +2,10 @@ name: CCI V14 - full CCI France enrichment
 run-name: CCI enrichment batch ${{ inputs.offset || '0' }} (${{ inputs.limit || '10' }} companies)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "data/cci-france/cci-run-trigger.txt"
   workflow_dispatch:
     inputs:
       limit:
@@ -101,7 +105,7 @@ jobs:
           retention-days: 30
 
       - name: Continue with next batch
-        if: success() && inputs.auto_continue
+        if: success() && (inputs.auto_continue || github.event_name == 'push')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
