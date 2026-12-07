@@ -248,34 +248,35 @@ def emails_on_site(row,website):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--input",required=True);p.add_argument("--output-dir",default="cci_v10_results")
-    p.add_argument("--max-companies",type=int,default=10);p.add_argument("--test-sirens",default="951022912,502333644")
+    p.add_argument("--max-companies",type=int,default=500);p.add_argument("--offset",type=int,default=0)
     a=p.parse_args()
     files=sorted(glob.glob(a.input))
     frames=[pd.read_csv(f,sep=";",dtype=str,encoding="utf-8-sig",keep_default_na=False,low_memory=False) for f in files]
     df=pd.concat(frames,ignore_index=True)
     df=df[df["SIREN"].astype(str).str.fullmatch(r"\d{9}") & df["Bedrijfsnaam"].astype(str).str.strip().ne("")]
     df=df.drop_duplicates("SIREN",keep="first")
-    tests=[x for x in a.test_sirens.split(",") if x]
-    selected=pd.concat([df[df.SIREN.isin(tests)],df[~df.SIREN.isin(tests)].head(max(0,a.max_companies-len(tests)))]).drop_duplicates("SIREN").head(a.max_companies)
+    if a.offset < 0: raise ValueError("--offset must be >= 0")
+    selected=df.iloc[a.offset:a.offset+a.max_companies].copy()
     os.makedirs(a.output_dir,exist_ok=True)
-    company_rows=[];api_rows=[];candidate_rows=[];email_rows=[]
+    company_rows=[];api_rows=[];candidate_rows=[];email_rows=[];crm_rows=[]
     def save_checkpoint():
         # Atomic per-company checkpoint: if GitHub stops the job, completed
         # records remain available for the artifact upload step.
         outputs=[("01_bedrijven.csv",company_rows),("02_officiele_bedrijfsgegevens.csv",api_rows),
-                 ("03_website_kandidaten.csv",candidate_rows),("04_emails.csv",email_rows)]
+                 ("03_website_kandidaten.csv",candidate_rows),("04_emails.csv",email_rows),("05_crm_updates.csv",crm_rows)]
         for filename,data in outputs:
             target=os.path.join(a.output_dir,filename)
             temp=target+".tmp"
             pd.DataFrame(data).to_csv(temp,sep=";",index=False,encoding="utf-8-sig")
             os.replace(temp,target)
-    print(f"V12 START input_rows={sum(len(x) for x in frames)} unique_siren={len(df)} selected={len(selected)}",flush=True)
+    print(f"V12 START input_rows={sum(len(x) for x in frames)} unique_siren={len(df)} offset={a.offset} selected={len(selected)}",flush=True)
     for i,(_,row) in enumerate(selected.iterrows(),1):
         item,api_status=api_company(row)
         api_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"API status":api_status,**api_fields(item)})
         kind=agency_type(item)
         if kind.startswith("EXCLURE"):
             company_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"Gemeente":row.get("Gemeente",""),"Persoon":row.get("Persoon",""),"API status":api_status,"Type organisme":kind,"Website":"","Websites geverifieerd":0,"E-mails":0,"Status":"EXCLUDED_NOT_CONFIRMED_AS_AGENCY"})
+            crm_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"API status":api_status,**api_fields(item),"Type organisme":kind,"Website":"","Website status":"NIET VAN TOEPASSING - GEEN MAKELAAR","E-mail algemeen (geverifieerd)":"","E-mail status":"NIET VAN TOEPASSING - GEEN MAKELAAR","Bron e-mail":"","Verificatie bedrijfsactiviteit":"GEEN MAKELAAR VOLGENS NAF","CRM status":"UITGESLOTEN - GEEN MAKELAAR VOLGENS NAF"})
             save_checkpoint()
             print(f"V12 {i}/{len(selected)} {row['SIREN']} api={api_status} naf={kind} excluded CHECKPOINT_SAVED",flush=True)
             continue
@@ -284,6 +285,7 @@ def main():
         found=emails_on_site(row,website)
         email_rows.extend(found)
         company_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"Gemeente":row.get("Gemeente",""),"Persoon":row.get("Persoon",""),"API status":api_status,"Type organisme":kind,"Website":website,"Websites geverifieerd":sum(bool(x["Verified"]) for x in sites),"E-mails":len(found),"Status":"WEBSITE+EMAIL" if found else ("WEBSITE" if website else "API_ONLY" if item else "UNRESOLVED")})
+        crm_rows.append({"SIREN":row["SIREN"],"Bedrijfsnaam":row["Bedrijfsnaam"],"API status":api_status,**api_fields(item),"Type organisme":kind,"Website":website,"Website status":"GEVERIFIEERD" if website else "NOG NIET GEVONDEN","E-mail algemeen (geverifieerd)":"; ".join(sorted({x["Email"] for x in found})),"E-mail status":"GEVERIFIEERD" if found else "NOG GEEN GEVONDEN","Bron e-mail":"; ".join(sorted({x["Source URL"] for x in found})),"Verificatie bedrijfsactiviteit":"MAKELAAR BEVESTIGD" if kind=="AGENCE_TRANSACTION" else "VASTGOEDBEHEER - APART TE BEOORDELEN","CRM status":"KLAAR VOOR CONTACT" if found and kind=="AGENCE_TRANSACTION" else ("MAKELAAR BEVESTIGD - EMAIL NOG ZOEKEN" if kind=="AGENCE_TRANSACTION" else "VASTGOEDBEHEER - APART TE BEOORDELEN")})
         save_checkpoint()
         print(f"V12 {i}/{len(selected)} {row['SIREN']} api={api_status} candidates={len(sites)} website={website or '-'} emails={len(found)} CHECKPOINT_SAVED",flush=True)
         time.sleep(.1)
