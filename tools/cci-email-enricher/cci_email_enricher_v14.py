@@ -23,8 +23,7 @@ S.headers.update({"User-Agent":UA,"Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
 API_LAST = 0.0
 
 def log(s): print(s, flush=True)
-def digits(s): return re.sub(r"\\D","",str(s or ""))
-    return re.sub(r"\D","",str(s or ""))
+def digits(s): return re.sub(r"\D","",str(s or ""))
     s=unicodedata.normalize("NFKD",str(s or ""))
     s="".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9]+"," ",s.lower()).strip()
@@ -191,9 +190,8 @@ def discover(row, page):
             ded[d]=c
     result=list(ded.values())[:6]
     log("CANDIDATES "+str(len(result))+" "+str([x["url"] for x in result[:4]]))
-EMAIL_RE=re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,24}")
+    return result
 
-EMAIL_RE=re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[a-z0-9.-]+\\.[a-z]{2,24}")
 def decode_cf(s):
     try:
         k=int(s[:2],16)
