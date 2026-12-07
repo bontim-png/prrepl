@@ -55,7 +55,7 @@ jobs:
             --output-dir cci_v14_results \
             --limit "${{ inputs.limit || '10' }}" \
             --offset "${{ inputs.offset || '0' }}" \
-            --random-seed 20261207 \\
+            --random-seed 20261207 \
             --siren "${{ inputs.siren }}"
       - name: Upload V14 checkpoints and evidence
         if: always()
