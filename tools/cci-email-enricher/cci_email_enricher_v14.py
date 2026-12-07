@@ -128,24 +128,59 @@ def browser_search(page, query):
     return []
 
 def candidate_relevant(row,c):
-    words=[x for x in norm(row.get("Bedrijfsnaam","")).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe","groupe"}]
+    names=[str(row.get("Bedrijfsnaam",""))]+list(row.get("_aliases",[]) or [])
+    words=[x for x in norm(" ".join(names)).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe","groupe"}]
     title=norm(c.get("title","")+" "+c.get("url",""))
     hits=sum(w in title for w in words)
     city=norm(row.get("Gemeente",""))
     cityhit=bool(city and any(w in title for w in city.split() if len(w)>3))
     return hits>=2 or (hits>=1 and cityhit) or (len(words)==1 and hits==1)
 
+def pappers_aliases(row):
+    # The CCI export contains a Pappers profile URL. Use it for commercial-name
+    # discovery, but never treat it as a source of prospect email addresses.
+    profile=urlfix(row.get("URL source bedrijf","") or row.get("URL source entreprise",""))
+    if not profile or "pappers.fr/entreprise/" not in profile:
+        return []
+    r=get(profile)
+    if not r:
+        return []
+    soup=BeautifulSoup(r.text[:3000000],"html.parser")
+    text=soup.get_text(" ",strip=True)
+    aliases=[]
+    title=soup.title.get_text(" ",strip=True) if soup.title else ""
+    if title:
+        aliases.append(re.sub(r"^Société\\s+","",title.split(":")[0],flags=re.I))
+    for node in soup.select("h1, h2, [class*=commercial], [class*=enseigne]"):
+        value=node.get_text(" ",strip=True)
+        if value and len(value)<100:
+            aliases.append(value)
+    for pattern in (r"Nom commercial\\s*:?\\s*([A-Z0-9À-ÿ &'’.-]{3,90})", r"Enseigne\\s*:?\\s*([A-Z0-9À-ÿ &'’.-]{3,90})"):
+        aliases.extend(re.findall(pattern,text,re.I))
+    cleaned=[]
+    legal=norm(row.get("Bedrijfsnaam",""))
+    for value in aliases:
+        value=re.sub(r"\\s+"," ",value).strip(" -:|")
+        nv=norm(value)
+        if nv and nv!=legal and len(nv)>3 and value not in cleaned:
+            cleaned.append(value)
+    row["_aliases"]=cleaned
+    log("PAPPERS_PROFILE "+digits(row.get("SIREN"))+" aliases="+str(cleaned[:5]))
+    return cleaned
+
 def discover(row, page):
     out=[]
     source=urlfix(row.get("Website",""))
     if source and not blocked(source):
         out.append({"url":source,"title":"URL présente dans la source CCI","provider":"source_csv","query":""})
+    aliases=pappers_aliases(row)
     name=str(row.get("Bedrijfsnaam","")).strip()
     city=str(row.get("Gemeente","")).strip()
     siren=digits(row.get("SIREN"))
-    qs=[f'"{name}" "{city}" agence immobilière',
-        f'"{name}" "{city}" contact',
-        f'"{name}" "{siren}" immobilier']
+    qs=[f'"{name}" "{city}" agence immobilière', f'"{name}" "{city}" contact']
+    for alias in aliases[:3]:
+        qs.append(f'"{alias}" "{city}" immobilier contact')
+    qs.append(f'"{name}" "{siren}" immobilier')
     for q in qs:
         out.extend(browser_search(page,q))
         time.sleep(.5)
@@ -183,7 +218,8 @@ def is_generic(email):
     return local in GENERIC or compact in GENERIC or bool(re.fullmatch(r"(contact|info|agence|accueil|location|gestion|transaction|vente|bonjour)[0-9]{0,3}",compact))
 
 def identity(row,url,title,text):
-    name=norm(row.get("Bedrijfsnaam",""))
+    names=[str(row.get("Bedrijfsnaam",""))]+list(row.get("_aliases",[]) or [])
+    name=norm(" ".join(names))
     city=norm(row.get("Gemeente",""))
     siren=digits(row.get("SIREN"))
     body=norm(title+" "+text[:65000])
