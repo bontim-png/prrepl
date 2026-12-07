@@ -1,5 +1,10 @@
 name: CCI V13 - source-led public inbox research
 on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/cci-email-enricher/cci_email_enricher_v13.py"
+      - ".github/workflows/cci-enrichment-v13.yml"
   workflow_dispatch:
     inputs:
       limit:
