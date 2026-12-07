@@ -15,6 +15,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari
 TIMEOUT = 12000
 MAX_PAGES, MAX_PDFS, MAX_PDF = 9, 4, 7_000_000
 GENERIC = {"contact","contacts","info","infos","accueil","agence","agences","bonjour","secretariat","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","direction","gestion","gestionlocative","support","office","equipe","reservation","reservations","service","services","facturation","estimation","estimations","syndic","immobilier","immobiliere","property","hello","mail"}
+EMAIL_RE = re.compile(r"(?i)(?<![a-z0-9._%+\-])[a-z0-9.!#$%&'*+/=?^_{|}~\-]+@[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)+")
 BAD = {"noreply","no-reply","privacy","dpo","rgpd","abuse","postmaster","webmaster","presse","press","recrutement","jobs","rh","compta","comptabilite","billing","facturation"}
 BLOCK = {"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","reddit.com","wikipedia.org","tripadvisor.com","indeed.com","glassdoor.com"}
 SIGNALS = ("agence immobiliere","agent immobilier","transaction immobiliere","carte professionnelle","carte t","honoraires","bareme","estimation immobiliere","annonces immobilieres","vente immobiliere","location immobiliere")
@@ -74,7 +75,7 @@ def api_match(row):
 def naf(item): return str((item or {}).get("activite_principale","")).replace(".","").upper()
 def classification(item):
     n=naf(item)
-    return "AGENCE_TRANSACTION" if n=="6831Z" else ("GESTION_IMMOBILIERE_A_VALIDER" if n=="6832A" else "EXCLURE_"+(n or "NAF_INCONNU"))
+    return "AGENCE_TRANSACTION" if n in {"6831Z","6831Y"} else ("GESTION_IMMOBILIERE_A_VALIDER" if n in {"6832A","6832H"} else "EXCLURE_"+(n or "NAF_INCONNU"))
 
 def unwrap(h):
     h=html.unescape(h or "")
@@ -322,7 +323,7 @@ def inspect_site(row,seed,page):
         p["kind"]="CONTACT_OR_LEGAL" if any(k in norm(u) for k in ("contact","mention","legal","honor","bareme","tarif")) else "HTML"
         pages.append(p)
         if p["ok"]:
-            evidence += [(e,p["url"],p["kind"],p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+            evidence += [(e,p["url"],p["kind"],p["score"],p["signals"]) for e in p["emails"] if is_generic(e,row)]
         for h,k in p["links"]:
             if k=="PDF" and len(pdfs)<MAX_PDFS: pdfs.append(h)
             elif h not in seen and len(queue)<MAX_PAGES*2: queue.append((h,k))
@@ -331,7 +332,7 @@ def inspect_site(row,seed,page):
         if p:
             p["kind"]="PDF"; pages.append(p)
             if p["ok"]:
-                evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+                evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e,row)]
     return pages,evidence
 
 def process(row,page):
@@ -356,62 +357,74 @@ def save(out,companies,emails,evidence,sites):
         pd.DataFrame(rows).to_csv(tmp,index=False,sep=";",encoding="utf-8-sig")
         os.replace(tmp,os.path.join(out,filename))
 
-def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument("--input",required=True); ap.add_argument("--output-dir",default="cci_v14_results")
-    ap.add_argument("--limit",type=int,default=10); ap.add_argument("--offset",type=int,default=0)
-    ap.add_argument("--random-seed",type=int,default=20261207)
-    ap.add_argument("--siren",default="",help="Optional exact SIREN for a focused test")
-    args=ap.parse_args()
-    if args.limit<1 or args.offset<0: raise ValueError("limit > 0 and offset >= 0 required")
-    files=sorted(glob.glob(args.input))
-    if not files: raise RuntimeError("No source CSV files matched: "+args.input)
+def load_cci_rows(pattern):
+    files=sorted(glob.glob(pattern))
+    if not files: raise RuntimeError("No CCI CSV files matched: "+pattern)
     frames=[]
     for f in files:
         with open(f,encoding="utf-8-sig") as h: sample=h.read(8192)
         try: sep=csv.Sniffer().sniff(sample,delimiters=";,\\t").delimiter
-        except: sep=";"
-        frames.append(pd.read_csv(f,sep=sep,dtype=str,keep_default_na=False,encoding="utf-8-sig",low_memory=False))
-    df=pd.concat(frames,ignore_index=True)
-    if "SIREN" not in df or "Bedrijfsnaam" not in df: raise RuntimeError("Required columns missing")
-    df=df[df.SIREN.map(lambda x:len(digits(x))==9)&df.Bedrijfsnaam.str.strip().ne("")].copy()
-    country=next((c for c in ("Land","Pays","Country") if c in df.columns),None)
-    if country: df=df[df[country].str.strip().str.upper().isin(("FRANCE","FR","FRA"))]
-    df["SIREN"]=df.SIREN.map(digits)
-    df=df.drop_duplicates("SIREN",keep="first").reset_index(drop=True)
+        except Exception: sep=";"
+        df=pd.read_csv(f,sep=sep,dtype=str,keep_default_na=False,encoding="utf-8-sig",low_memory=False)
+        df["_source_file"]=os.path.basename(f); df["_source_row"]=range(2,len(df)+2); frames.append(df)
+    raw=pd.concat(frames,ignore_index=True)
+    if not {"siren","siret"}.issubset(raw.columns): raise RuntimeError("Expected siren and siret columns")
+    raw["_siren"]=raw["siren"].map(digits)
+    raw["_naf_old"]=raw.get("activitePrincipaleUniteLegale",pd.Series("",index=raw.index)).map(lambda x:re.sub(r"[^0-9A-Z]","",str(x).upper()))
+    raw["_naf25"]=raw.get("activitePrincipaleNAF25Etablissement",pd.Series("",index=raw.index)).map(lambda x:re.sub(r"[^0-9A-Z]","",str(x).upper()))
+    raw=raw[(raw["_siren"].str.len()==9)&((raw["_naf_old"]=="6831Z")|(raw["_naf25"]=="6831Y"))].copy()
+    name_cols=("denominationUniteLegale","denominationUsuelleEtablissement","enseigne1Etablissement","enseigne2Etablissement","enseigne3Etablissement")
+    raw["_company_name"]=raw.apply(lambda r: next((str(r.get(c,"")).strip() for c in name_cols if str(r.get(c,"")).strip()),""),axis=1)
+    raw["_city"]=raw.get("libelleCommuneEtablissement",pd.Series("",index=raw.index)).astype(str)
+    raw["_is_hq"]=raw.get("etablissementSiege",pd.Series("",index=raw.index)).astype(str).str.lower().isin(("true","1","oui"))
+    return files,raw
+
+def main():
+    ap=argparse.ArgumentParser(); ap.add_argument("--input",required=True); ap.add_argument("--output-dir",default="cci_v14_results")
+    ap.add_argument("--limit",type=int,default=10); ap.add_argument("--offset",type=int,default=0)
+    ap.add_argument("--random-seed",type=int,default=20261207); ap.add_argument("--siren",default="")
+    args=ap.parse_args()
+    if args.limit<1 or args.offset<0: raise ValueError("limit > 0 and offset >= 0 required")
+    files,raw=load_cci_rows(args.input)
+    usable=raw[raw["_company_name"].str.strip().ne("")].copy()
+    reps=usable.sort_values(["_is_hq","_source_file","_source_row"],ascending=[False,True,True]).drop_duplicates("_siren",keep="first").reset_index(drop=True)
     if args.siren:
-        target=digits(args.siren)
-        df=df[df["SIREN"]==target].reset_index(drop=True)
-        if df.empty: raise RuntimeError("SIREN not found in CCI source files: "+target)
-        batch=df
-    else:
-        if args.random_seed is not None: df=df.sample(frac=1,random_state=args.random_seed).reset_index(drop=True)
-        batch=df.iloc[args.offset:args.offset+args.limit]
-    log(f"V14 START files={len(files)} unique_fr={len(df)} offset={args.offset} limit={args.limit} siren={args.siren or 'random'} seed={args.random_seed}")
-    companies=[]; emails=[]; evidence=[]; sites=[]
+        reps=reps[reps["_siren"]==digits(args.siren)].reset_index(drop=True)
+        if reps.empty: raise RuntimeError("SIREN not found among eligible agency rows")
+    else: reps=reps.sample(frac=1,random_state=args.random_seed).reset_index(drop=True)
+    total=len(reps); batch=reps.iloc[args.offset:args.offset+args.limit]
+    if batch.empty: raise RuntimeError(f"Batch empty: offset={args.offset}, total={total}")
+    log(f"V14 START files={len(files)} source_rows={len(raw)} unique_companies={total} offset={args.offset} limit={args.limit}")
+    companies=[]; emails=[]; evidence=[]; sites=[]; enrich={}
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,args=["--no-sandbox"])
-        context=browser.new_context(user_agent=UA,locale="fr-FR",ignore_https_errors=True)
-        page=context.new_page()
-        page.set_default_timeout(7000)
-        for i,(_,row) in enumerate(batch.iterrows(),1):
-            siren=digits(row.SIREN); name=row.Bedrijfsnaam
+        browser=pw.chromium.launch(headless=True,args=["--no-sandbox"]); context=browser.new_context(user_agent=UA,locale="fr-FR",ignore_https_errors=True)
+        page=context.new_page(); page.set_default_timeout(7000)
+        for i,(_,src) in enumerate(batch.iterrows(),1):
+            siren=src["_siren"]; name=src["_company_name"]; city=src["_city"]
+            row={"SIREN":siren,"Bedrijfsnaam":name,"Gemeente":city,"Website":""}
             log(f"COMPANY {i}/{len(batch)} {siren} {name}")
             try:
-                status,code,cls,site_rows,found=process(row,page)
+                status,naf_code,cls,site_rows,found=process(row,page)
+                verified=sorted([x for x in site_rows if x.get("site_verified")],key=lambda x:x.get("score",0),reverse=True)
+                website=verified[0]["candidate_url"] if verified else ""
+                enrich[siren]={"website":website,"emails":[x["email"] for x in found],"classification":cls}
                 for c in site_rows: sites.append({"SIREN":siren,"Bedrijfsnaam":name,**c})
-                for f in found:
-                    emails.append({"SIREN":siren,"Bedrijfsnaam":name,"NAF":code,"Email":f["email"],"Type":"ALGEMEEN_ZAKELIJK","Verification":"PUBLISHED_ON_MATCHED_COMPANY_SOURCE","Evidence count":len(f["evidence"])})
-                    for u,k,score,sig in f["evidence"]:
-                        evidence.append({"SIREN":siren,"Bedrijfsnaam":name,"Email":f["email"],"Source URL":u,"Source type":k,"Identity score":score,"Identity signals":sig})
-                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"Gemeente":row.get("Gemeente",""),"API status":status,"NAF":code,"Classification":cls,"Website candidates":len(site_rows),"Verified sites":sum(bool(x["site_verified"]) for x in site_rows),"General inboxes found":len(found),"CRM status":"KLAAR VOOR CONTACT" if found else ("MAKELAAR BEVESTIGD - EMAIL NOG ZOEKEN" if cls=="AGENCE_TRANSACTION" else "NIET ALS MAKELAAR BEVESTIGD")})
-                save(args.output_dir,companies,emails,evidence,sites)
-                log(f"DONE {siren} NAF={code} sites={len(site_rows)} verified={sum(bool(x['site_verified']) for x in site_rows)} inboxes={len(found)} CHECKPOINT_SAVED")
+                for item in found:
+                    emails.append({"SIREN":siren,"Bedrijfsnaam":name,"NAF":naf_code,"Email":item["email"],"Type":"ALGEMEEN_ZAKELIJK","Verification":"PUBLISHED_ON_MATCHED_COMPANY_SOURCE","Evidence count":len(item["evidence"])})
+                    for u,k,score,sig in item["evidence"]: evidence.append({"SIREN":siren,"Bedrijfsnaam":name,"Email":item["email"],"Source URL":u,"Source type":k,"Identity score":score,"Identity signals":sig})
+                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"Gemeente":city,"API status":status,"NAF":naf_code,"Classification":cls,"Website":website,"Website verified":bool(website),"Website candidates":len(site_rows),"Verified sites":len(verified),"General inboxes found":len(found),"CRM status":"KLAAR VOOR CONTACT" if found else ("MAKELAAR BEVESTIGD - EMAIL NOG ZOEKEN" if cls=="AGENCE_TRANSACTION" else "NIET ALS MAKELAAR BEVESTIGD")})
             except Exception as e:
-                log(f"ERROR {siren} {type(e).__name__}: {e}")
-                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"API status":"ERROR","Classification":"ERROR","Error":str(e)[:250],"General inboxes found":0})
-                save(args.output_dir,companies,emails,evidence,sites)
+                log(f"ERROR {siren} {type(e).__name__}: {e}"); enrich[siren]={"website":"","emails":[],"classification":"ERROR"}
+                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"Gemeente":city,"API status":"ERROR","Classification":"ERROR","Error":str(e)[:250],"Website":"","Website verified":False,"General inboxes found":0})
         browser.close()
-    log(f"SUMMARY companies={len(companies)} agencies={sum(x.get('Classification')=='AGENCE_TRANSACTION' for x in companies)} emails={len(emails)}")
+    save(args.output_dir,companies,emails,evidence,sites)
+    chosen=set(batch["_siren"]); establishments=[]
+    for _,src in raw[raw["_siren"].isin(chosen)].iterrows():
+        siren=src["_siren"]; info=enrich.get(siren,{})
+        establishments.append({"SIREN":siren,"SIRET":src.get("siret",""),"Source file":src["_source_file"],"Source row":src["_source_row"],"Company name":src["_company_name"],"Municipality":src["_city"],"Head office":src.get("etablissementSiege",""),"NAF 2008":src.get("activitePrincipaleUniteLegale",""),"NAF 2025":src.get("activitePrincipaleNAF25Etablissement",""),"Verified website":info.get("website",""),"Published general business emails":" | ".join(info.get("emails",[])),"Enrichment status":info.get("classification","NOT_PROCESSED")})
+    pd.DataFrame(establishments).to_csv(os.path.join(args.output_dir,"05_enriched_establishments.csv"),index=False,sep=";",encoding="utf-8-sig")
+    manifest={"source_files":files,"source_agency_rows":len(raw),"unique_companies":total,"offset":args.offset,"limit":args.limit,"processed_companies":len(batch),"next_offset":args.offset+len(batch),"has_more":args.offset+len(batch)<total,"source_row_count_in_batch":len(establishments)}
+    with open(os.path.join(args.output_dir,"batch_manifest.json"),"w",encoding="utf-8") as h: json.dump(manifest,h,ensure_ascii=False,indent=2)
+    log("SUMMARY "+json.dumps(manifest,ensure_ascii=False))
 
 if __name__=="__main__": main()
