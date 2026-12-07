@@ -45,8 +45,8 @@ jobs:
           python tools/cci-email-enricher/cci_email_enricher_v13.py \
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v13_results \
-            --limit "\${{ inputs.limit || '10' }}" \
-            --offset "\${{ inputs.offset || '0' }}"
+            --limit "${{ inputs.limit || '10' }}" \
+            --offset "${{ inputs.offset || '0' }}"
       - name: Upload V13 checkpoints and evidence
         if: always()
         uses: actions/upload-artifact@v4
