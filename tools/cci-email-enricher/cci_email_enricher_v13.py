@@ -15,7 +15,7 @@ S.headers.update({"User-Agent":"Mozilla/5.0 (compatible; PRREPL-CCI-V13/1.0; pub
 TIMEOUT=(4,10); MAX_HTML=2500000; MAX_PDF=7000000; MAX_PAGES=8; MAX_PDFS=4
 GENERIC={"contact","contacts","accueil","agence","agences","bonjour","info","infos","information","informations","administratif","administration","secretariat","secretaire","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","direction","gestion","gestionlocative","compta","comptabilite","support","office","equipe","reservation","reservations","booking","service","services","facturation","billing","estimation","estimations","syndic","immobilier","immobiliere","property","hello","mail","web"}
 BAD={"noreply","no-reply","privacy","dpo","rgpd","abuse","postmaster","webmaster","presse","press","recrutement","jobs","rh"}
-BLOCK={"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","ecosia.org","mojeek.com","reddit.com","wikipedia.org","tripadvisor.com","indeed.com","glassdoor.com"}
+BLOCK={"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","ecosia.org","mojeek.com","reddit.com","wikipedia.org","tripadvisor.com","mastodon.social","history.com","britannica.com","sofatutor.com","dailymotion.com","merriam-webster.com","wikimedia.org","indeed.com","glassdoor.com"}
 SIGNALS=("agence immobiliere","agent immobilier","transaction immobiliere","carte professionnelle","carte t","honoraires","bareme","estimation immobiliere","annonces immobilieres","vente immobiliere","achat immobilier","location immobiliere")
 PROVIDERS=("bing","startpage")
 
@@ -41,14 +41,27 @@ def fetch(u,stream=False):
  except Exception as e:
   log("FETCH_FAIL "+type(e).__name__+" "+u[:100]); return None
 
+API_LAST=0.0
 def api_match(row):
+ global API_LAST
  s=digits(row.get("SIREN"))
  if len(s)!=9:return None,"INVALID_SIREN"
- try:
-  r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":s,"per_page":10},timeout=TIMEOUT); r.raise_for_status()
-  for x in r.json().get("results",[]):
-   if digits(x.get("siren"))==s:return x,"SIREN_EXACT"
- except Exception as e:log("API_FAIL "+type(e).__name__+" "+s)
+ wait=max(0.0,1.05-(time.monotonic()-API_LAST))
+ if wait:time.sleep(wait)
+ for attempt in range(3):
+  try:
+   r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":s,"per_page":10},timeout=TIMEOUT)
+   API_LAST=time.monotonic()
+   if r.status_code==429:
+    time.sleep(2*(attempt+1));continue
+   r.raise_for_status()
+   for x in r.json().get("results",[]):
+    if digits(x.get("siren"))==s:return x,"SIREN_EXACT"
+   return None,"SIREN_NOT_FOUND"
+  except Exception as e:
+   code=getattr(getattr(e,"response",None),"status_code","")
+   log("API_FAIL "+type(e).__name__+" status="+str(code)+" "+s)
+   time.sleep(1.5*(attempt+1))
  return None,"API_NOT_CONFIRMED"
 def naf_code(item):return str((item or {}).get("activite_principale","")).replace(".","").upper()
 def classification(item):
@@ -86,6 +99,16 @@ def queries(row):
  return [f'"{name}" "{city}" agence immobiliere contact email',
          f'"{name}" "{city}" filetype:pdf (bareme OR honoraires OR tarifs OR contact)',
          f'"{name}" "{s}" email OR contact OR mentions legales']
+def relevant_candidate(row,c):
+ title=norm(c.get("title","")+" "+c.get("url",""))
+ name_words=norm(row.get("Bedrijfsnaam","")).split()
+ toks=[t for t in name_words if len(t)>2 and t not in {"agence","immobilier","immobiliere","immobilieres","sarl","sas","sasu","societe","groupe","mon","projet"}]
+ hits=sum(t in title for t in toks)
+ city=norm(row.get("Gemeente",""))
+ city_hit=bool(city and any(t in title for t in city.split() if len(t)>3))
+ initials="".join(t for t in name_words if len(t)==1)
+ acronym_hit=bool(len(initials)>=2 and initials in re.sub(r"[^a-z0-9]","",title))
+ return hits>=2 or (hits>=1 and city_hit) or (len(toks)==1 and hits>=1) or acronym_hit
 def candidates(row):
  out=[]; u=urlfix(row.get("Website",""))
  if u:add(out,u,"CCI source URL","source_csv","")
@@ -93,7 +116,7 @@ def candidates(row):
  ded={}
  for x in out:
   d=dom(x["url"])
-  if d and d not in ded:ded[d]=x
+  if d and d not in ded and (x["provider"]=="source_csv" or relevant_candidate(row,x)):ded[d]=x
  return list(ded.values())
 
 def identity(row,url,title,text):
@@ -168,6 +191,11 @@ def sitemap(seed):
    except:pass
  return [u for u in out if any(k in u.lower() for k in ("contact","mention","legal","honor","bareme","tarif","agence","equipe"))][:20]
 def inspect(row,seed):
+ if urlparse(seed).path.lower().split("?")[0].endswith(".pdf"):
+  p=pdf(seed,row)
+  if not p:return [],[]
+  ev=[(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if p["ok"] and generic(e)]
+  return [p],ev
  q=deque([(seed,"SEED")]); q.extend((u,"SITEMAP") for u in sitemap(seed))
  seen=set(); pdfs=[]; evidence=[]; pages=[]
  while q and len(seen)<MAX_PAGES:
