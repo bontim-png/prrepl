@@ -1,0 +1,1 @@
+Start the first CCI V14 batch at offset 0. Continue automatically until every eligible agency SIREN in the ten annuaire_test CSVs has been enriched.
