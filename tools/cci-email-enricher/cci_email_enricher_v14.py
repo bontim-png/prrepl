@@ -121,6 +121,19 @@ def browser_search(page, query):
                 if h and not blocked(h) and len(label)>2 and dom(h) not in seen:
                     seen.add(dom(h))
                     found.append({"url":h,"title":label[:180],"provider":provider,"query":query})
+            # Fallback to Bing's public RSS endpoint when Chromium's result DOM changes.
+            if not found and provider=="bing":
+                try:
+                    rr=S.get("https://www.bing.com/search",params={"format":"rss","q":query},timeout=12)
+                    rr.raise_for_status()
+                    root=__import__("xml.etree.ElementTree",fromlist=["ElementTree"]).fromstring(rr.content)
+                    for item in root.findall(".//item"):
+                        h=urlfix(item.findtext("link",""))
+                        label=item.findtext("title","")
+                        if h and not blocked(h):
+                            found.append({"url":h,"title":label[:180],"provider":"bing_rss","query":query})
+                except Exception as e:
+                    log("BING_RSS_FAIL "+type(e).__name__)
             log("SEARCH_RESULTS "+provider+" count="+str(len(found))+" query="+query[:65])
             if found: return found
         except Exception as e:
@@ -141,7 +154,9 @@ def pappers_aliases(row):
     # discovery, but never treat it as a source of prospect email addresses.
     profile=urlfix(row.get("URL source bedrijf","") or row.get("URL source entreprise",""))
     if not profile or "pappers.fr/entreprise/" not in profile:
-        return []
+        # Construct the public Pappers company profile URL from the legal name and SIREN.
+        slug=re.sub(r"[^a-z0-9]+","-",unicodedata.normalize("NFKD",str(row.get("Bedrijfsnaam",""))).encode("ascii","ignore").decode().lower()).strip("-")
+        profile=f"https://www.pappers.fr/entreprise/{slug}-{digits(row.get('SIREN'))}"
     r=get(profile)
     if not r:
         return []
@@ -337,6 +352,7 @@ def main():
     ap.add_argument("--input",required=True); ap.add_argument("--output-dir",default="cci_v14_results")
     ap.add_argument("--limit",type=int,default=10); ap.add_argument("--offset",type=int,default=0)
     ap.add_argument("--random-seed",type=int,default=20261207)
+    ap.add_argument("--siren",default="",help="Optional exact SIREN for a focused test")
     args=ap.parse_args()
     if args.limit<1 or args.offset<0: raise ValueError("limit > 0 and offset >= 0 required")
     files=sorted(glob.glob(args.input))
@@ -354,9 +370,15 @@ def main():
     if country: df=df[df[country].str.strip().str.upper().isin(("FRANCE","FR","FRA"))]
     df["SIREN"]=df.SIREN.map(digits)
     df=df.drop_duplicates("SIREN",keep="first").reset_index(drop=True)
-    if args.random_seed is not None: df=df.sample(frac=1,random_state=args.random_seed).reset_index(drop=True)
-    batch=df.iloc[args.offset:args.offset+args.limit]
-    log(f"V14 START files={len(files)} unique_fr={len(df)} offset={args.offset} limit={args.limit} seed={args.random_seed}")
+    if args.siren:
+        target=digits(args.siren)
+        df=df[df["SIREN"]==target].reset_index(drop=True)
+        if df.empty: raise RuntimeError("SIREN not found in CCI source files: "+target)
+        batch=df
+    else:
+        if args.random_seed is not None: df=df.sample(frac=1,random_state=args.random_seed).reset_index(drop=True)
+        batch=df.iloc[args.offset:args.offset+args.limit]
+    log(f"V14 START files={len(files)} unique_fr={len(df)} offset={args.offset} limit={args.limit} siren={args.siren or 'random'} seed={args.random_seed}")
     companies=[]; emails=[]; evidence=[]; sites=[]
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=["--no-sandbox"])
