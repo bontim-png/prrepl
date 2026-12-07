@@ -24,7 +24,7 @@ API_LAST = 0.0
 
 def log(s): print(s, flush=True)
 def digits(s): return re.sub(r"\\D","",str(s or ""))
-def norm(s):
+    return re.sub(r"\D","",str(s or ""))
     s=unicodedata.normalize("NFKD",str(s or ""))
     s="".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9]+"," ",s.lower()).strip()
@@ -189,7 +189,9 @@ def discover(row, page):
         d=dom(c["url"])
         if d and d not in ded and (c["provider"]=="source_csv" or candidate_relevant(row,c)):
             ded[d]=c
-    result=list(ded.values())[:6]\n    log("CANDIDATES "+str(len(result))+" "+str([x["url"] for x in result[:4]]))\n    return result
+    result=list(ded.values())[:6]
+    log("CANDIDATES "+str(len(result))+" "+str([x["url"] for x in result[:4]]))
+EMAIL_RE=re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,24}")
 
 EMAIL_RE=re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[a-z0-9.-]+\\.[a-z]{2,24}")
 def decode_cf(s):
@@ -207,7 +209,7 @@ def extract_emails(text,soup=None):
             x=decode_cf(n.get("data-cfemail",""))
             if EMAIL_RE.fullmatch(x): vals.add(x)
     t=(text or "").replace("[at]","@").replace("(at)","@").replace("[dot]",".").replace("(dot)",".")
-    t=re.sub(r"\\s+(?:at|arobase)\\s+","@",t,flags=re.I)
+    t=re.sub(r"\s+(?:at|arobase)\s+","@",t,flags=re.I)
     vals.update(EMAIL_RE.findall(t))
     return {x.strip(".,;:()[]<>").lower() for x in vals}
 def is_generic(email):
