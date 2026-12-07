@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""CCI V14: Playwright-based, source-backed discovery of generic French agency inboxes."""
+import argparse, csv, glob, html, os, re, time, unicodedata, json
+from collections import deque
+from io import BytesIO
+from urllib.parse import urlparse, urljoin, parse_qs, unquote
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
+from pypdf import PdfReader
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+TIMEOUT = 12000
+MAX_PAGES, MAX_PDFS, MAX_PDF = 9, 4, 7_000_000
+GENERIC = {"contact","contacts","info","infos","accueil","agence","agences","bonjour","secretariat","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","direction","gestion","gestionlocative","support","office","equipe","reservation","reservations","service","services","facturation","estimation","estimations","syndic","immobilier","immobiliere","property","hello","mail"}
+BAD = {"noreply","no-reply","privacy","dpo","rgpd","abuse","postmaster","webmaster","presse","press","recrutement","jobs","rh","compta","comptabilite","billing","facturation"}
+BLOCK = {"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","reddit.com","wikipedia.org","tripadvisor.com","indeed.com","glassdoor.com"}
+SIGNALS = ("agence immobiliere","agent immobilier","transaction immobiliere","carte professionnelle","carte t","honoraires","bareme","estimation immobiliere","annonces immobilieres","vente immobiliere","location immobiliere")
+S = requests.Session()
+S.headers.update({"User-Agent":UA,"Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
+API_LAST = 0.0
+
+def log(s): print(s, flush=True)
+def digits(s): return re.sub(r"\\D","",str(s or ""))
+def norm(s):
+    s=unicodedata.normalize("NFKD",str(s or ""))
+    s="".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+"," ",s.lower()).strip()
+def urlfix(u):
+    u=html.unescape(str(u or "").strip())
+    if not u: return ""
+    if u.startswith("//"): u="https:"+u
+    if not u.startswith(("http://","https://")): u="https://"+u
+    p=urlparse(u)
+    return u if p.hostname and "." in p.hostname else ""
+def dom(u): return (urlparse(u).hostname or "").lower().removeprefix("www.")
+def blocked(u):
+    d=dom(u)
+    return any(d==x or d.endswith("."+x) for x in BLOCK)
+def same(a,b):
+    x,y=dom(a),dom(b)
+    return bool(x and y and (x==y or x.endswith("."+y) or y.endswith("."+x)))
+def get(u, timeout=15):
+    try:
+        r=S.get(u,timeout=timeout,allow_redirects=True)
+        r.raise_for_status()
+        return r
+    except Exception as e:
+        log("HTTP_FAIL "+type(e).__name__+" "+u[:100])
+        return None
+
+def api_match(row):
+    global API_LAST
+    siren=digits(row.get("SIREN"))
+    if len(siren)!=9: return None,"INVALID_SIREN"
+    delay=max(0,1.05-(time.monotonic()-API_LAST))
+    if delay: time.sleep(delay)
+    for attempt in range(4):
+        try:
+            r=S.get("https://recherche-entreprises.api.gouv.fr/search",params={"q":siren,"per_page":10},timeout=15)
+            API_LAST=time.monotonic()
+            if r.status_code==429:
+                time.sleep(2*(attempt+1)); continue
+            r.raise_for_status()
+            for item in r.json().get("results",[]):
+                if digits(item.get("siren"))==siren: return item,"SIREN_EXACT"
+            return None,"SIREN_NOT_FOUND"
+        except Exception as e:
+            log("API_RETRY "+str(attempt+1)+" "+type(e).__name__)
+            time.sleep(2*(attempt+1))
+    return None,"API_NOT_CONFIRMED"
+def naf(item): return str((item or {}).get("activite_principale","")).replace(".","").upper()
+def classification(item):
+    n=naf(item)
+    return "AGENCE_TRANSACTION" if n=="6831Z" else ("GESTION_IMMOBILIERE_A_VALIDER" if n=="6832A" else "EXCLURE_"+(n or "NAF_INCONNU"))
+
+def unwrap(h):
+    h=html.unescape(h or "")
+    p=urlparse(h)
+    if "bing.com" in (p.hostname or "") and p.path.startswith("/ck/a"):
+        return parse_qs(p.query).get("u",[""])[0]
+    if "duckduckgo.com" in (p.hostname or ""):
+        return parse_qs(p.query).get("uddg",[""])[0]
+    return h
+
+def browser_search(page, query):
+    providers = [
+      ("bing", "https://www.bing.com/search?q="+__import__("urllib.parse").parse.quote(query)),
+      ("ddg", "https://html.duckduckgo.com/html/?q="+__import__("urllib.parse").parse.quote(query))
+    ]
+    found=[]
+    for provider,url in providers:
+        try:
+            page.goto(url,wait_until="domcontentloaded",timeout=TIMEOUT)
+            page.wait_for_timeout(900)
+            title=(page.title() or "").lower()
+            body=(page.locator("body").inner_text(timeout=3000) or "")[:2500].lower()
+            if any(x in title+" "+body for x in ("captcha","unusual traffic","robot check","access denied")):
+                log("SEARCH_BLOCKED "+provider); continue
+            if provider=="bing":
+                links=page.locator("li.b_algo h2 a")
+            else:
+                links=page.locator("a.result__a")
+            n=min(links.count(),12)
+            for i in range(n):
+                a=links.nth(i)
+                h=unwrap(a.get_attribute("href") or "")
+                h=urlfix(h)
+                if h and not blocked(h):
+                    found.append({"url":h,"title":(a.inner_text() or "")[:180],"provider":provider,"query":query})
+            if found: break
+        except Exception as e:
+            log("BROWSER_SEARCH_FAIL "+provider+" "+type(e).__name__)
+    return found
+
+def candidate_relevant(row,c):
+    words=[x for x in norm(row.get("Bedrijfsnaam","")).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe","groupe"}]
+    title=norm(c.get("title","")+" "+c.get("url",""))
+    hits=sum(w in title for w in words)
+    city=norm(row.get("Gemeente",""))
+    cityhit=bool(city and any(w in title for w in city.split() if len(w)>3))
+    return hits>=2 or (hits>=1 and cityhit) or (len(words)==1 and hits==1)
+
+def discover(row, page):
+    out=[]
+    source=urlfix(row.get("Website",""))
+    if source and not blocked(source):
+        out.append({"url":source,"title":"URL présente dans la source CCI","provider":"source_csv","query":""})
+    name=str(row.get("Bedrijfsnaam","")).strip()
+    city=str(row.get("Gemeente","")).strip()
+    siren=digits(row.get("SIREN"))
+    qs=[f'"{name}" "{city}" agence immobilière',
+        f'"{name}" "{city}" contact',
+        f'"{name}" "{siren}" immobilier']
+    for q in qs:
+        out.extend(browser_search(page,q))
+        time.sleep(.5)
+    ded={}
+    for c in out:
+        d=dom(c["url"])
+        if d and d not in ded and (c["provider"]=="source_csv" or candidate_relevant(row,c)):
+            ded[d]=c
+    return list(ded.values())[:6]
+
+EMAIL_RE=re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[a-z0-9.-]+\\.[a-z]{2,24}")
+def decode_cf(s):
+    try:
+        k=int(s[:2],16)
+        return "".join(chr(int(s[i:i+2],16)^k) for i in range(2,len(s),2))
+    except: return ""
+def extract_emails(text,soup=None):
+    vals=set(EMAIL_RE.findall(text or ""))
+    if soup:
+        for a in soup.select('a[href^="mailto:"]'):
+            x=unquote(a.get("href","")[7:].split("?")[0]).strip()
+            if EMAIL_RE.fullmatch(x): vals.add(x)
+        for n in soup.select("[data-cfemail]"):
+            x=decode_cf(n.get("data-cfemail",""))
+            if EMAIL_RE.fullmatch(x): vals.add(x)
+    t=(text or "").replace("[at]","@").replace("(at)","@").replace("[dot]",".").replace("(dot)",".")
+    t=re.sub(r"\\s+(?:at|arobase)\\s+","@",t,flags=re.I)
+    vals.update(EMAIL_RE.findall(t))
+    return {x.strip(".,;:()[]<>").lower() for x in vals}
+def is_generic(email):
+    local=email.rsplit("@",1)[0].lower()
+    if any(x in local for x in BAD): return False
+    # Deliberately strict: no firstname.lastname, contact.john or named employee addresses.
+    compact=re.sub(r"[^a-z0-9]","",local)
+    return local in GENERIC or compact in GENERIC or bool(re.fullmatch(r"(contact|info|agence|accueil|location|gestion|transaction|vente|bonjour)[0-9]{0,3}",compact))
+
+def identity(row,url,title,text):
+    name=norm(row.get("Bedrijfsnaam",""))
+    city=norm(row.get("Gemeente",""))
+    siren=digits(row.get("SIREN"))
+    body=norm(title+" "+text[:65000])
+    words=[w for w in name.split() if len(w)>2 and w not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe"}]
+    hits=sum(w in body for w in words)
+    cityhit=bool(city and any(w in body for w in city.split() if len(w)>3))
+    sirenhit=bool(siren and siren in digits(text))
+    signal=any(norm(x) in body for x in SIGNALS)
+    score=hits*5+int(cityhit)*4+int(sirenhit)*20+int(signal)*5
+    verified=(sirenhit or hits>=2 or (hits>=1 and cityhit)) and signal
+    return score,verified,{"name_hits":hits,"city":cityhit,"siren":sirenhit,"agency_signal":signal}
+
+def read_page(page,url,row):
+    try:
+        page.goto(url,wait_until="domcontentloaded",timeout=TIMEOUT)
+        page.wait_for_timeout(450)
+        final=page.url
+        if not same(final,url): return None
+        htmlsrc=page.content()
+        soup=BeautifulSoup(htmlsrc[:2_500_000],"html.parser")
+        for z in soup(["script","style","noscript","svg"]): z.decompose()
+        text=soup.get_text(" ",strip=True)
+        title=soup.title.get_text(" ",strip=True) if soup.title else ""
+        score,ok,sig=identity(row,final,title,text)
+        links=[]
+        for a in soup.select("a[href]"):
+            h=urljoin(final,a.get("href",""))
+            label=norm(a.get_text(" ",strip=True)+" "+a.get("href",""))
+            if h.lower().split("?")[0].endswith(".pdf"): links.append((h,"PDF"))
+            elif same(h,final) and any(k in label for k in ("contact","equipe","agence","mentions","legal","honoraires","bareme","tarif","coordonnees","nous joindre","qui sommes","a propos")): links.append((h,"PAGE"))
+        return {"url":final,"title":title,"text":text,"emails":extract_emails(text,soup),"links":links,"score":score,"ok":ok,"signals":sig}
+    except PlaywrightTimeout:
+        log("PAGE_TIMEOUT "+url[:100]); return None
+    except Exception as e:
+        log("PAGE_FAIL "+type(e).__name__+" "+url[:100]); return None
+
+def read_pdf(url,row):
+    r=get(url)
+    if not r or len(r.content)>MAX_PDF: return None
+    try:
+        text="\\n".join((p.extract_text() or "") for p in PdfReader(BytesIO(r.content)).pages[:25])
+        score,ok,sig=identity(row,url,"",text)
+        return {"url":url,"title":os.path.basename(urlparse(url).path),"text":text,"emails":extract_emails(text),"links":[],"score":score,"ok":ok,"signals":sig}
+    except Exception as e:
+        log("PDF_FAIL "+type(e).__name__); return None
+
+def sitemap_urls(seed):
+    root=urlparse(seed); found=[]
+    for path in ("/robots.txt","/sitemap.xml","/sitemap_index.xml"):
+        r=get(f"{root.scheme}://{root.netloc}{path}")
+        if not r: continue
+        if path=="/robots.txt":
+            found += [x.split(":",1)[1].strip() for x in r.text.splitlines() if x.lower().startswith("sitemap:")]
+        else:
+            try: found += [x.text.strip() for x in BeautifulSoup(r.content,"xml").find_all("loc") if x.text]
+            except: pass
+    return [u for u in found if any(k in u.lower() for k in ("contact","mention","legal","honor","bareme","tarif","agence","equipe"))][:15]
+
+def inspect_site(row,seed,page):
+    pages=[]; evidence=[]
+    if urlparse(seed).path.lower().split("?")[0].endswith(".pdf"):
+        p=read_pdf(seed,row)
+        if p and p["ok"]:
+            evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+        return ([p] if p else []),evidence
+    queue=deque([(seed,"HOME")])
+    queue.extend((u,"SITEMAP") for u in sitemap_urls(seed))
+    seen=set(); pdfs=[]
+    while queue and len(seen)<MAX_PAGES:
+        u,kind=queue.popleft()
+        if u in seen or not same(u,seed): continue
+        seen.add(u)
+        p=read_page(page,u,row)
+        if not p: continue
+        p["kind"]="CONTACT_OR_LEGAL" if any(k in norm(u) for k in ("contact","mention","legal","honor","bareme","tarif")) else "HTML"
+        pages.append(p)
+        if p["ok"]:
+            evidence += [(e,p["url"],p["kind"],p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+        for h,k in p["links"]:
+            if k=="PDF" and len(pdfs)<MAX_PDFS: pdfs.append(h)
+            elif h not in seen and len(queue)<MAX_PAGES*2: queue.append((h,k))
+    for u in dict.fromkeys(pdfs):
+        p=read_pdf(u,row)
+        if p:
+            p["kind"]="PDF"; pages.append(p)
+            if p["ok"]:
+                evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+    return pages,evidence
+
+def process(row,page):
+    company,status=api_match(row)
+    code=naf(company)
+    cls=classification(company)
+    if cls!="AGENCE_TRANSACTION": return status,code,cls,[],[]
+    candidates=discover(row,page); site_rows=[]; all_ev=[]
+    for c in candidates:
+        pages,ev=inspect_site(row,c["url"],page)
+        site_rows.append({"candidate_url":c["url"],"candidate_title":c["title"],"discovery_source":c["provider"],"query":c["query"],"pages_checked":len(pages),"site_verified":any(p["ok"] for p in pages),"score":max([p["score"] for p in pages] or [0]),"pages":" | ".join(p["url"] for p in pages)})
+        all_ev.extend(ev)
+    grouped={}
+    for e,u,k,score,sig in all_ev: grouped.setdefault(e,[]).append((u,k,score,str(sig)))
+    found=[{"email":e,"evidence":v} for e,v in grouped.items()]
+    return status,code,cls,site_rows,found
+
+def save(out,companies,emails,evidence,sites):
+    os.makedirs(out,exist_ok=True)
+    for filename,rows in [("01_company_status.csv",companies),("02_verified_general_emails.csv",emails),("03_email_evidence.csv",evidence),("04_site_candidates.csv",sites)]:
+        tmp=os.path.join(out,filename+".tmp")
+        pd.DataFrame(rows).to_csv(tmp,index=False,sep=";",encoding="utf-8-sig")
+        os.replace(tmp,os.path.join(out,filename))
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--input",required=True); ap.add_argument("--output-dir",default="cci_v14_results")
+    ap.add_argument("--limit",type=int,default=10); ap.add_argument("--offset",type=int,default=0)
+    ap.add_argument("--random-seed",type=int,default=20261207)
+    args=ap.parse_args()
+    if args.limit<1 or args.offset<0: raise ValueError("limit > 0 and offset >= 0 required")
+    files=sorted(glob.glob(args.input))
+    if not files: raise RuntimeError("No source CSV files matched: "+args.input)
+    frames=[]
+    for f in files:
+        with open(f,encoding="utf-8-sig") as h: sample=h.read(8192)
+        try: sep=csv.Sniffer().sniff(sample,delimiters=";,\\t").delimiter
+        except: sep=";"
+        frames.append(pd.read_csv(f,sep=sep,dtype=str,keep_default_na=False,encoding="utf-8-sig",low_memory=False))
+    df=pd.concat(frames,ignore_index=True)
+    if "SIREN" not in df or "Bedrijfsnaam" not in df: raise RuntimeError("Required columns missing")
+    df=df[df.SIREN.map(lambda x:len(digits(x))==9)&df.Bedrijfsnaam.str.strip().ne("")].copy()
+    country=next((c for c in ("Land","Pays","Country") if c in df.columns),None)
+    if country: df=df[df[country].str.strip().str.upper().isin(("FRANCE","FR","FRA"))]
+    df["SIREN"]=df.SIREN.map(digits)
+    df=df.drop_duplicates("SIREN",keep="first").reset_index(drop=True)
+    if args.random_seed is not None: df=df.sample(frac=1,random_state=args.random_seed).reset_index(drop=True)
+    batch=df.iloc[args.offset:args.offset+args.limit]
+    log(f"V14 START files={len(files)} unique_fr={len(df)} offset={args.offset} limit={args.limit} seed={args.random_seed}")
+    companies=[]; emails=[]; evidence=[]; sites=[]
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True,args=["--no-sandbox"])
+        context=browser.new_context(user_agent=UA,locale="fr-FR",ignore_https_errors=True)
+        page=context.new_page()
+        page.set_default_timeout(7000)
+        for i,(_,row) in enumerate(batch.iterrows(),1):
+            siren=digits(row.SIREN); name=row.Bedrijfsnaam
+            log(f"COMPANY {i}/{len(batch)} {siren} {name}")
+            try:
+                status,code,cls,site_rows,found=process(row,page)
+                for c in site_rows: sites.append({"SIREN":siren,"Bedrijfsnaam":name,**c})
+                for f in found:
+                    emails.append({"SIREN":siren,"Bedrijfsnaam":name,"NAF":code,"Email":f["email"],"Type":"ALGEMEEN_ZAKELIJK","Verification":"PUBLISHED_ON_MATCHED_COMPANY_SOURCE","Evidence count":len(f["evidence"])})
+                    for u,k,score,sig in f["evidence"]:
+                        evidence.append({"SIREN":siren,"Bedrijfsnaam":name,"Email":f["email"],"Source URL":u,"Source type":k,"Identity score":score,"Identity signals":sig})
+                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"Gemeente":row.get("Gemeente",""),"API status":status,"NAF":code,"Classification":cls,"Website candidates":len(site_rows),"Verified sites":sum(bool(x["site_verified"]) for x in site_rows),"General inboxes found":len(found),"CRM status":"KLAAR VOOR CONTACT" if found else ("MAKELAAR BEVESTIGD - EMAIL NOG ZOEKEN" if cls=="AGENCE_TRANSACTION" else "NIET ALS MAKELAAR BEVESTIGD")})
+                save(args.output_dir,companies,emails,evidence,sites)
+                log(f"DONE {siren} NAF={code} sites={len(site_rows)} verified={sum(bool(x['site_verified']) for x in site_rows)} inboxes={len(found)} CHECKPOINT_SAVED")
+            except Exception as e:
+                log(f"ERROR {siren} {type(e).__name__}: {e}")
+                companies.append({"SIREN":siren,"Bedrijfsnaam":name,"API status":"ERROR","Classification":"ERROR","Error":str(e)[:250],"General inboxes found":0})
+                save(args.output_dir,companies,emails,evidence,sites)
+        browser.close()
+    log(f"SUMMARY companies={len(companies)} agencies={sum(x.get('Classification')=='AGENCE_TRANSACTION' for x in companies)} emails={len(emails)}")
+
+if __name__=="__main__": main()
