@@ -1,0 +1,52 @@
+name: CCI V13 - source-led public inbox research
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Number of companies to process"
+        required: true
+        default: "10"
+        type: choice
+        options: ["5", "10", "25", "50", "100"]
+      offset:
+        description: "Start position in the deduplicated CCI source list"
+        required: true
+        default: "0"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: cci-enrichment-v13
+  cancel-in-progress: false
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source files
+        run: |
+          set -euo pipefail
+          for n in 1 2 3; do test -s "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel$n.csv"; done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check pandas requests beautifulsoup4 pypdf
+      - name: Compile and run V13
+        run: |
+          set -euo pipefail
+          python -m py_compile tools/cci-email-enricher/cci_email_enricher_v13.py
+          python tools/cci-email-enricher/cci_email_enricher_v13.py \
+            --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
+            --output-dir cci_v13_results \
+            --limit "\${{ inputs.limit || '10' }}" \
+            --offset "\${{ inputs.offset || '0' }}"
+      - name: Upload V13 checkpoints and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cci-v13-source-led-results
+          path: cci_v13_results/
+          if-no-files-found: warn
+          retention-days: 30
