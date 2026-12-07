@@ -1,0 +1,31 @@
+name: CCI V14 - pull request validation
+
+on:
+  pull_request:
+    paths:
+      - "tools/cci-email-enricher/cci_email_enricher_v14.py"
+      - ".github/workflows/cci-enrichment-v14.yml"
+      - ".github/workflows/cci-v14-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile crawler
+        run: python -m py_compile tools/cci-email-enricher/cci_email_enricher_v14.py
+      - name: Check CCI inputs and privacy guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=$(find data/cci-france -maxdepth 1 -type f -name 'annuaire_test_deel_*.csv' | wc -l)
+          test "$count" -eq 10
+          ! grep -Eq 'nomUniteLegale|prenom[1-4]UniteLegale|dirigeant|directeur' tools/cci-email-enricher/cci_email_enricher_v14.py
+          grep -q '6831Y' tools/cci-email-enricher/cci_email_enricher_v14.py
+          grep -q 'is_generic(e,row)' tools/cci-email-enricher/cci_email_enricher_v14.py
