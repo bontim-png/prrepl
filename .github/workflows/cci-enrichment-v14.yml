@@ -1,67 +1,155 @@
-name: CCI V14 - Playwright browser research
+name: CCI V14 - full CCI France enrichment
+run-name: CCI enrichment batch ${{ inputs.offset || '0' }} (${{ inputs.limit || '10' }} companies)
+
 on:
-  push:
-    branches: [main]
-    paths:
-      - "tools/cci-email-enricher/cci_email_enricher_v14.py"
-      - ".github/workflows/cci-enrichment-v14.yml"
   workflow_dispatch:
     inputs:
       limit:
-        description: "Number of companies to process"
+        description: "Unique agencies per run"
         required: true
         default: "10"
         type: choice
-        options: ["5", "10", "25", "50"]
+        options: ["5", "10", "20", "50"]
       offset:
-        description: "Start position in the deduplicated randomized French source list"
+        description: "Stable randomized company offset (leave 0 for a new run)"
         required: true
         default: "0"
         type: string
-      siren:
-        description: "Optional exact SIREN for a focused test"
-        required: false
-        default: ""
-        type: string
+      auto_continue:
+        description: "Automatically start the next batch until all companies are processed"
+        required: true
+        default: true
+        type: boolean
+
 permissions:
-  contents: read
+  contents: write
+  actions: write
+
 concurrency:
   group: cci-enrichment-v14-playwright
   cancel-in-progress: false
+
 jobs:
   research:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Validate CCI source files
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Validate all ten source files
+        shell: bash
         run: |
           set -euo pipefail
-          for n in 1 2 3; do test -s "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel$n.csv"; done
+          count=$(find data/cci-france -maxdepth 1 -type f -name 'annuaire_test_deel_*.csv' | wc -l)
+          test "$count" -eq 10 || { echo "Expected 10 annuaire_test CSVs, found $count"; exit 1; }
+          for n in $(seq -w 1 10); do
+            test -s "data/cci-france/annuaire_test_deel_${n}.csv"
+          done
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install Python dependencies
-        run: python -m pip install --disable-pip-version-check pandas requests beautifulsoup4 pypdf playwright
-      - name: Install Chromium for Playwright
-        run: python -m playwright install --with-deps chromium
-      - name: Compile and run V14
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pandas requests beautifulsoup4 pypdf playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Compile and run V14 batch
+        shell: bash
+        env:
+          BATCH_LIMIT: ${{ inputs.limit || '10' }}
+          BATCH_OFFSET: ${{ inputs.offset || '0' }}
         run: |
           set -euo pipefail
           python -m py_compile tools/cci-email-enricher/cci_email_enricher_v14.py
           python tools/cci-email-enricher/cci_email_enricher_v14.py \
-            --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
+            --input "data/cci-france/annuaire_test_deel_*.csv" \
             --output-dir cci_v14_results \
-            --limit "${{ inputs.limit || '10' }}" \
-            --offset "${{ inputs.offset || '0' }}" \
-            --random-seed 20261207 \
-            --siren "${{ inputs.siren }}"
-      - name: Upload V14 checkpoints and evidence
+            --limit "$BATCH_LIMIT" \
+            --offset "$BATCH_OFFSET" \
+            --random-seed 20261207
+
+      - name: Persist batch checkpoint in repository
+        shell: bash
+        env:
+          BATCH_OFFSET: ${{ inputs.offset || '0' }}
+        run: |
+          set -euo pipefail
+          target=$(printf "data/cci-france/cci-results/batch-%06d" "$BATCH_OFFSET")
+          mkdir -p "$target"
+          cp cci_v14_results/*.csv cci_v14_results/batch_manifest.json "$target/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$target"
+          if ! git diff --cached --quiet; then
+            git commit -m "CCI enrichment checkpoint offset $BATCH_OFFSET"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+
+      - name: Upload this batch
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cci-v14-playwright-results
+          name: cci-v14-batch-${{ inputs.offset || '0' }}
           path: cci_v14_results/
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Continue with next batch
+        if: success() && inputs.auto_continue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH_LIMIT: ${{ inputs.limit || '10' }}
+        run: |
+          set -euo pipefail
+          more=$(python -c "import json; print(str(json.load(open('cci_v14_results/batch_manifest.json'))['has_more']).lower())")
+          next=$(python -c "import json; print(json.load(open('cci_v14_results/batch_manifest.json'))['next_offset'])")
+          if [ "$more" = "true" ]; then
+            echo "Queueing next CCI batch at offset $next"
+            gh workflow run cci-enrichment-v14.yml --ref "$GITHUB_REF_NAME" \
+              -f limit="$BATCH_LIMIT" -f offset="$next" -f auto_continue=true
+          else
+            echo "All CCI agency companies have been processed."
+          fi
+
+      - name: Build combined final CSVs
+        if: success() && !contains(steps.*.outcome, 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          more=$(python -c "import json; print(str(json.load(open('cci_v14_results/batch_manifest.json'))['has_more']).lower())")
+          if [ "$more" = "false" ]; then
+            mkdir -p cci_v14_final
+            python - <<'PY'
+          import glob, os, pandas as pd
+          mapping = {
+            "01_company_status.csv": "01_ALL_COMPANIES.csv",
+            "02_verified_general_emails.csv": "02_ALL_VERIFIED_GENERAL_EMAILS.csv",
+            "03_email_evidence.csv": "03_ALL_EMAIL_EVIDENCE.csv",
+            "04_site_candidates.csv": "04_ALL_SITE_CANDIDATES.csv",
+            "05_enriched_establishments.csv": "05_ALL_ENRICHED_ESTABLISHMENTS.csv",
+          }
+          for source, target in mapping.items():
+              files = sorted(glob.glob("data/cci-france/cci-results/batch-*/" + source))
+              frames = [pd.read_csv(p, sep=";", dtype=str, keep_default_na=False, encoding="utf-8-sig") for p in files]
+              if frames:
+                  pd.concat(frames, ignore_index=True).to_csv("cci_v14_final/" + target, index=False, sep=";", encoding="utf-8-sig")
+          PY
+            cd cci_v14_final
+            zip -q -r ../CCI_FRANCE_ENRICHMENT_COMPLETE.zip .
+          fi
+
+      - name: Upload complete result
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CCI-FRANCE-ENRICHMENT-COMPLETE
+          path: CCI_FRANCE_ENRICHMENT_COMPLETE.zip
+          if-no-files-found: ignore
+          retention-days: 90
