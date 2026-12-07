@@ -18,6 +18,11 @@ on:
         required: true
         default: "0"
         type: string
+      siren:
+        description: "Optional exact SIREN for a focused test"
+        required: false
+        default: "499794683"
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -50,7 +55,8 @@ jobs:
             --output-dir cci_v14_results \
             --limit "${{ inputs.limit || '10' }}" \
             --offset "${{ inputs.offset || '0' }}" \
-            --random-seed 20261207
+            --random-seed 20261207 \\
+            --siren "${{ inputs.siren }}"
       - name: Upload V14 checkpoints and evidence
         if: always()
         uses: actions/upload-artifact@v4
