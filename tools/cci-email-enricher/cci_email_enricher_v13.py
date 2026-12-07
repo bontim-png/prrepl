@@ -12,12 +12,12 @@ from pypdf import PdfReader
 
 S=requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (compatible; PRREPL-CCI-V13/1.0; public business contact research)","Accept-Language":"fr-FR,fr;q=0.9,en;q=0.5"})
-TIMEOUT=(4,10); MAX_HTML=2500000; MAX_PDF=7000000; MAX_PAGES=16; MAX_PDFS=8
+TIMEOUT=(4,10); MAX_HTML=2500000; MAX_PDF=7000000; MAX_PAGES=8; MAX_PDFS=4
 GENERIC={"contact","contacts","accueil","agence","agences","bonjour","info","infos","information","informations","administratif","administration","secretariat","secretaire","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","direction","gestion","gestionlocative","compta","comptabilite","support","office","equipe","reservation","reservations","booking","service","services","facturation","billing","estimation","estimations","syndic","immobilier","immobiliere","property","hello","mail","web"}
 BAD={"noreply","no-reply","privacy","dpo","rgpd","abuse","postmaster","webmaster","presse","press","recrutement","jobs","rh"}
 BLOCK={"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","ecosia.org","mojeek.com","reddit.com","wikipedia.org","tripadvisor.com","indeed.com","glassdoor.com"}
 SIGNALS=("agence immobiliere","agent immobilier","transaction immobiliere","carte professionnelle","carte t","honoraires","bareme","estimation immobiliere","annonces immobilieres","vente immobiliere","achat immobilier","location immobiliere")
-PROVIDERS=("bing","startpage","qwant","ddg")
+PROVIDERS=("bing","startpage")
 
 def log(x): print(x,flush=True)
 def norm(x):
@@ -83,11 +83,9 @@ def search(q):
 
 def queries(row):
  name=str(row.get("Bedrijfsnaam","")).strip(); city=str(row.get("Gemeente","")).strip(); s=digits(row.get("SIREN"))
- return [f'"{name}" "{city}" agence immobiliere contact',
-         f'"{name}" "{city}" email OR courriel OR "@"',
-         f'"{name}" "{city}" filetype:pdf (bareme OR honoraires OR tarifs)',
-         f'"{name}" "{s}" email OR contact',
-         f'"{name}" mentions legales OR contact OR agence']
+ return [f'"{name}" "{city}" agence immobiliere contact email',
+         f'"{name}" "{city}" filetype:pdf (bareme OR honoraires OR tarifs OR contact)',
+         f'"{name}" "{s}" email OR contact OR mentions legales']
 def candidates(row):
  out=[]; u=urlfix(row.get("Website",""))
  if u:add(out,u,"CCI source URL","source_csv","")
@@ -197,7 +195,7 @@ def research(row):
  item,status=api_match(row); cls=classification(item); naf=naf_code(item)
  if cls!="AGENCE_TRANSACTION":return status,naf,cls,[],[]
  cs=candidates(row); site_rows=[]; all_ev=[]
- for c in cs[:12]:
+ for c in cs[:5]:
   pages,ev=inspect(row,c["url"])
   verified=any(p["ok"] for p in pages)
   site_rows.append({"candidate_url":c["url"],"candidate_title":c["title"],"discovery_source":c["provider"],"query":c["query"],"pages_checked":len(pages),"site_verified":verified,"score":max([p["score"] for p in pages] or [0]),"pages":" | ".join(p["url"] for p in pages)})
@@ -231,10 +229,12 @@ def checkpoint(out,companies,emails,evidence,sites):
 def main():
  p=argparse.ArgumentParser()
  p.add_argument("--input",required=True);p.add_argument("--output-dir",default="cci_v13_results")
- p.add_argument("--limit",type=int,default=10);p.add_argument("--offset",type=int,default=0);a=p.parse_args()
+ p.add_argument("--limit",type=int,default=10);p.add_argument("--offset",type=int,default=0);p.add_argument("--random-seed",type=int,default=20261207);a=p.parse_args()
  if a.limit<1 or a.offset<0:raise ValueError("limit > 0 en offset >= 0 vereist")
- df,files=read_source(a.input); batch=df.iloc[a.offset:a.offset+a.limit]
- log(f"V13 START files={len(files)} unique={len(df)} offset={a.offset} limit={a.limit}")
+ df,files=read_source(a.input)
+ if a.random_seed is not None: df=df.sample(frac=1,random_state=a.random_seed).reset_index(drop=True)
+ batch=df.iloc[a.offset:a.offset+a.limit]
+ log(f"V13 START files={len(files)} unique={len(df)} random_seed={a.random_seed} offset={a.offset} limit={a.limit}")
  companies=[];emails=[];evidence=[];sites=[]
  for i,(_,row) in enumerate(batch.iterrows(),1):
   siren=digits(row.SIREN);name=row.Bedrijfsnaam;log(f"COMPANY {i}/{len(batch)} {siren} {name}")
