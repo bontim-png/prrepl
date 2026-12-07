@@ -86,34 +86,46 @@ def unwrap(h):
     return h
 
 def browser_search(page, query):
+    from urllib.parse import quote
     providers = [
-      ("bing", "https://www.bing.com/search?q="+__import__("urllib.parse").parse.quote(query)),
-      ("ddg", "https://html.duckduckgo.com/html/?q="+__import__("urllib.parse").parse.quote(query))
+      ("bing", "https://www.bing.com/search?q="+quote(query)),
+      ("ddg", "https://html.duckduckgo.com/html/?q="+quote(query))
     ]
-    found=[]
     for provider,url in providers:
         try:
             page.goto(url,wait_until="domcontentloaded",timeout=TIMEOUT)
-            page.wait_for_timeout(900)
+            page.wait_for_timeout(1200)
             title=(page.title() or "").lower()
             body=(page.locator("body").inner_text(timeout=3000) or "")[:2500].lower()
             if any(x in title+" "+body for x in ("captcha","unusual traffic","robot check","access denied")):
                 log("SEARCH_BLOCKED "+provider); continue
-            if provider=="bing":
-                links=page.locator("li.b_algo h2 a")
-            else:
-                links=page.locator("a.result__a")
-            n=min(links.count(),12)
-            for i in range(n):
-                a=links.nth(i)
-                h=unwrap(a.get_attribute("href") or "")
-                h=urlfix(h)
-                if h and not blocked(h):
-                    found.append({"url":h,"title":(a.inner_text() or "")[:180],"provider":provider,"query":query})
-            if found: break
+            markup=page.content()
+            soup=BeautifulSoup(markup,"html.parser")
+            anchors=[]
+            selectors = ["li.b_algo h2 a","a.result__a","a[data-testid='result-title-a']","h2 a"]
+            for selector in selectors:
+                anchors += soup.select(selector)
+            if not anchors:
+                # Search providers frequently alter markup; inspect all external anchors
+                # and retain only links with a meaningful visible title.
+                for a in soup.select("a[href]"):
+                    label=a.get_text(" ",strip=True)
+                    href=a.get("href","")
+                    if len(label)>8 and href.startswith("http"):
+                        anchors.append(a)
+            found=[]
+            seen=set()
+            for a in anchors:
+                h=urlfix(unwrap(a.get("href","")))
+                label=a.get_text(" ",strip=True)
+                if h and not blocked(h) and len(label)>2 and dom(h) not in seen:
+                    seen.add(dom(h))
+                    found.append({"url":h,"title":label[:180],"provider":provider,"query":query})
+            log("SEARCH_RESULTS "+provider+" count="+str(len(found))+" query="+query[:65])
+            if found: return found
         except Exception as e:
             log("BROWSER_SEARCH_FAIL "+provider+" "+type(e).__name__)
-    return found
+    return []
 
 def candidate_relevant(row,c):
     words=[x for x in norm(row.get("Bedrijfsnaam","")).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe","groupe"}]
@@ -142,7 +154,7 @@ def discover(row, page):
         d=dom(c["url"])
         if d and d not in ded and (c["provider"]=="source_csv" or candidate_relevant(row,c)):
             ded[d]=c
-    return list(ded.values())[:6]
+    result=list(ded.values())[:6]\n    log("CANDIDATES "+str(len(result))+" "+str([x["url"] for x in result[:4]]))\n    return result
 
 EMAIL_RE=re.compile(r"(?i)(?<![\\w.+-])[\\w.+-]{1,64}@[a-z0-9.-]+\\.[a-z]{2,24}")
 def decode_cf(s):
