@@ -22,7 +22,7 @@ permissions:
   contents: read
 concurrency:
   group: cci-enrichment-v13
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -46,7 +46,8 @@ jobs:
             --input "data/cci-france/MAKELAARS_FRANKRIJK_PER_PERSOON_MET_BEDRIJF_deel*.csv" \
             --output-dir cci_v13_results \
             --limit "${{ inputs.limit || '10' }}" \
-            --offset "${{ inputs.offset || '0' }}"
+            --offset "${{ inputs.offset || '0' }}" \
+            --random-seed 20261207
       - name: Upload V13 checkpoints and evidence
         if: always()
         uses: actions/upload-artifact@v4
