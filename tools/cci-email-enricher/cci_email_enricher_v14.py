@@ -149,7 +149,7 @@ def candidate_relevant(row,c):
     cityhit=bool(city and any(w in title for w in city.split() if len(w)>3))
     return hits>=2 or (hits>=1 and cityhit) or (len(words)==1 and hits==1)
 
-def pappers_aliases(row):
+def pappers_aliases(row,page):
     # The CCI export contains a Pappers profile URL. Use it for commercial-name
     # discovery, but never treat it as a source of prospect email addresses.
     profile=urlfix(row.get("URL source bedrijf","") or row.get("URL source entreprise",""))
@@ -157,10 +157,16 @@ def pappers_aliases(row):
         # Construct the public Pappers company profile URL from the legal name and SIREN.
         slug=re.sub(r"[^a-z0-9]+","-",unicodedata.normalize("NFKD",str(row.get("Bedrijfsnaam",""))).encode("ascii","ignore").decode().lower()).strip("-")
         profile=f"https://www.pappers.fr/entreprise/{slug}-{digits(row.get('SIREN'))}"
-    r=get(profile)
-    if not r:
-        return []
-    soup=BeautifulSoup(r.text[:3000000],"html.parser")
+    try:
+        page.goto(profile,wait_until="domcontentloaded",timeout=TIMEOUT)
+        page.wait_for_timeout(500)
+        profile_html=page.content()
+    except Exception as e:
+        log("PAPPERS_BROWSER_FAIL "+type(e).__name__+" "+profile)
+        r=get(profile)
+        if not r: return []
+        profile_html=r.text
+    soup=BeautifulSoup(profile_html[:3000000],"html.parser")
     text=soup.get_text(" ",strip=True)
     aliases=[]
     title=soup.title.get_text(" ",strip=True) if soup.title else ""
@@ -188,7 +194,7 @@ def discover(row, page):
     source=urlfix(row.get("Website",""))
     if source and not blocked(source):
         out.append({"url":source,"title":"URL présente dans la source CCI","provider":"source_csv","query":""})
-    aliases=pappers_aliases(row)
+    aliases=pappers_aliases(row,page)
     name=str(row.get("Bedrijfsnaam","")).strip()
     city=str(row.get("Gemeente","")).strip()
     siren=digits(row.get("SIREN"))
@@ -226,11 +232,14 @@ def extract_emails(text,soup=None):
     t=re.sub(r"\s+(?:at|arobase)\s+","@",t,flags=re.I)
     vals.update(EMAIL_RE.findall(t))
     return {x.strip(".,;:()[]<>").lower() for x in vals}
-def is_generic(email):
+def is_generic(email,row=None):
     local=email.rsplit("@",1)[0].lower()
     if any(x in local for x in BAD): return False
-    # Deliberately strict: no firstname.lastname, contact.john or named employee addresses.
+    # Shared branch inboxes often use the city as local-part (e.g. nortsurerdre@brand.fr).
     compact=re.sub(r"[^a-z0-9]","",local)
+    city=re.sub(r"[^a-z0-9]","",norm(row.get("Gemeente",""))) if row is not None else ""
+    if city and len(city)>4 and compact==city: return True
+    # Deliberately strict: no firstname.lastname, contact.john or named employee addresses.
     return local in GENERIC or compact in GENERIC or bool(re.fullmatch(r"(contact|info|agence|accueil|location|gestion|transaction|vente|bonjour)[0-9]{0,3}",compact))
 
 def identity(row,url,title,text):
@@ -299,7 +308,7 @@ def inspect_site(row,seed,page):
     if urlparse(seed).path.lower().split("?")[0].endswith(".pdf"):
         p=read_pdf(seed,row)
         if p and p["ok"]:
-            evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+            evidence += [(e,p["url"],"PDF",p["score"],p["signals"]) for e in p["emails"] if is_generic(e,row)]
         return ([p] if p else []),evidence
     queue=deque([(seed,"HOME")])
     queue.extend((u,"SITEMAP") for u in sitemap_urls(seed))
