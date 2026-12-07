@@ -24,6 +24,7 @@ API_LAST = 0.0
 
 def log(s): print(s, flush=True)
 def digits(s): return re.sub(r"\D","",str(s or ""))
+def norm(s):
     s=unicodedata.normalize("NFKD",str(s or ""))
     s="".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9]+"," ",s.lower()).strip()
@@ -149,17 +150,17 @@ def pappers_aliases(row):
     aliases=[]
     title=soup.title.get_text(" ",strip=True) if soup.title else ""
     if title:
-        aliases.append(re.sub(r"^Société\\s+","",title.split(":")[0],flags=re.I))
+        aliases.append(re.sub(r"^Société\s+","",title.split(":")[0],flags=re.I))
     for node in soup.select("h1, h2, [class*=commercial], [class*=enseigne]"):
         value=node.get_text(" ",strip=True)
         if value and len(value)<100:
             aliases.append(value)
-    for pattern in (r"Nom commercial\\s*:?\\s*([A-Z0-9À-ÿ &'’.-]{3,90})", r"Enseigne\\s*:?\\s*([A-Z0-9À-ÿ &'’.-]{3,90})"):
+    for pattern in (r"Nom commercial\s*:?\s*([A-Z0-9À-ÿ &'’.-]{3,90})", r"Enseigne\s*:?\s*([A-Z0-9À-ÿ &'’.-]{3,90})"):
         aliases.extend(re.findall(pattern,text,re.I))
     cleaned=[]
     legal=norm(row.get("Bedrijfsnaam",""))
     for value in aliases:
-        value=re.sub(r"\\s+"," ",value).strip(" -:|")
+        value=re.sub(r"\s+"," ",value).strip(" -:|")
         nv=norm(value)
         if nv and nv!=legal and len(nv)>3 and value not in cleaned:
             cleaned.append(value)
