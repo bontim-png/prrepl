@@ -56,7 +56,7 @@ jobs:
             --limit "${{ inputs.limit || '10' }}" \
             --offset "${{ inputs.offset || '0' }}" \
             --random-seed 20261207 \
-            --siren "${{ inputs.siren }}"
+            --siren "${{ inputs.siren || '499794683' }}"
       - name: Upload V14 checkpoints and evidence
         if: always()
         uses: actions/upload-artifact@v4
