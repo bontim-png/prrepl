@@ -370,7 +370,7 @@ def load_cci_rows(pattern):
     raw=pd.concat(frames,ignore_index=True)
     if not {"siren","siret"}.issubset(raw.columns): raise RuntimeError("Expected siren and siret columns")
     raw["_siren"]=raw["siren"].map(digits)
-    raw["_naf_old"]=raw.get("activitePrincipaleUniteLegale",pd.Series("",index=raw.index)).map(lambda x:digits(x).upper())
+    raw["_naf_old"]=raw.get("activitePrincipaleUniteLegale",pd.Series("",index=raw.index)).map(lambda x:re.sub(r"[^0-9A-Z]","",str(x).upper()))
     raw["_naf25"]=raw.get("activitePrincipaleNAF25Etablissement",pd.Series("",index=raw.index)).map(lambda x:digits(x).upper())
     raw=raw[(raw["_siren"].str.len()==9)&((raw["_naf_old"]=="6831Z")|(raw["_naf25"]=="6831Y"))].copy()
     name_cols=("denominationUniteLegale","denominationUsuelleEtablissement","enseigne1Etablissement","enseigne2Etablissement","enseigne3Etablissement")
