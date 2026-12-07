@@ -15,6 +15,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari
 TIMEOUT = 12000
 MAX_PAGES, MAX_PDFS, MAX_PDF = 9, 4, 7_000_000
 GENERIC = {"contact","contacts","info","infos","accueil","agence","agences","bonjour","secretariat","standard","bureau","location","locations","transaction","transactions","vente","ventes","commercial","commerciale","direction","gestion","gestionlocative","support","office","equipe","reservation","reservations","service","services","facturation","estimation","estimations","syndic","immobilier","immobiliere","property","hello","mail"}
+EMAIL_RE = re.compile(r"(?i)(?<![a-z0-9._%+\-])[a-z0-9.!#$%&'*+/=?^_{|}~\-]+@[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)+")
 BAD = {"noreply","no-reply","privacy","dpo","rgpd","abuse","postmaster","webmaster","presse","press","recrutement","jobs","rh","compta","comptabilite","billing","facturation"}
 BLOCK = {"facebook.com","instagram.com","linkedin.com","youtube.com","tiktok.com","pinterest.com","x.com","twitter.com","societe.com","pappers.fr","google.com","bing.com","duckduckgo.com","startpage.com","qwant.com","reddit.com","wikipedia.org","tripadvisor.com","indeed.com","glassdoor.com"}
 SIGNALS = ("agence immobiliere","agent immobilier","transaction immobiliere","carte professionnelle","carte t","honoraires","bareme","estimation immobiliere","annonces immobilieres","vente immobiliere","location immobiliere")
@@ -322,7 +323,7 @@ def inspect_site(row,seed,page):
         p["kind"]="CONTACT_OR_LEGAL" if any(k in norm(u) for k in ("contact","mention","legal","honor","bareme","tarif")) else "HTML"
         pages.append(p)
         if p["ok"]:
-            evidence += [(e,p["url"],p["kind"],p["score"],p["signals"]) for e in p["emails"] if is_generic(e)]
+            evidence += [(e,p["url"],p["kind"],p["score"],p["signals"]) for e in p["emails"] if is_generic(e,row)]
         for h,k in p["links"]:
             if k=="PDF" and len(pdfs)<MAX_PDFS: pdfs.append(h)
             elif h not in seen and len(queue)<MAX_PAGES*2: queue.append((h,k))
