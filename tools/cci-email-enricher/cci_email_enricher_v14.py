@@ -122,7 +122,7 @@ def browser_search(page, query):
                     seen.add(dom(h))
                     found.append({"url":h,"title":label[:180],"provider":provider,"query":query})
             # Fallback to Bing's public RSS endpoint when Chromium's result DOM changes.
-            if not found and provider=="bing":
+            if provider=="bing":
                 try:
                     rr=S.get("https://www.bing.com/search",params={"format":"rss","q":query},timeout=12)
                     rr.raise_for_status()
@@ -130,8 +130,9 @@ def browser_search(page, query):
                     for item in root.findall(".//item"):
                         h=urlfix(item.findtext("link",""))
                         label=item.findtext("title","")
+                        snippet=BeautifulSoup(item.findtext("description",""),"html.parser").get_text(" ",strip=True)
                         if h and not blocked(h):
-                            found.append({"url":h,"title":label[:180],"provider":"bing_rss","query":query})
+                            found.append({"url":h,"title":label[:180],"snippet":snippet[:500],"provider":"bing_rss","query":query})
                 except Exception as e:
                     log("BING_RSS_FAIL "+type(e).__name__)
             log("SEARCH_RESULTS "+provider+" count="+str(len(found))+" query="+query[:65])
@@ -143,47 +144,46 @@ def browser_search(page, query):
 def candidate_relevant(row,c):
     names=[str(row.get("Bedrijfsnaam",""))]+list(row.get("_aliases",[]) or [])
     words=[x for x in norm(" ".join(names)).split() if len(x)>2 and x not in {"agence","immobilier","immobiliere","sarl","sas","sasu","societe","groupe"}]
-    title=norm(c.get("title","")+" "+c.get("url",""))
-    hits=sum(w in title for w in words)
+    searchable=norm(c.get("title","")+" "+c.get("url","")+" "+c.get("snippet",""))
+    siren=digits(row.get("SIREN"))
+    if siren and siren in digits(c.get("title","")+" "+c.get("snippet","")): return True
+    hits=sum(w in searchable for w in words)
     city=norm(row.get("Gemeente",""))
-    cityhit=bool(city and any(w in title for w in city.split() if len(w)>3))
-    return hits>=2 or (hits>=1 and cityhit) or (len(words)==1 and hits==1)
+    cityhit=bool(city and any(w in searchable for w in city.split() if len(w)>3))
+    return hits>=2 or (hits>=1 and cityhit)
 
 def pappers_aliases(row,page):
-    # The CCI export contains a Pappers profile URL. Use it for commercial-name
-    # discovery, but never treat it as a source of prospect email addresses.
     profile=urlfix(row.get("URL source bedrijf","") or row.get("URL source entreprise",""))
     if not profile or "pappers.fr/entreprise/" not in profile:
-        # Construct the public Pappers company profile URL from the legal name and SIREN.
         slug=re.sub(r"[^a-z0-9]+","-",unicodedata.normalize("NFKD",str(row.get("Bedrijfsnaam",""))).encode("ascii","ignore").decode().lower()).strip("-")
         profile=f"https://www.pappers.fr/entreprise/{slug}-{digits(row.get('SIREN'))}"
     try:
         page.goto(profile,wait_until="domcontentloaded",timeout=TIMEOUT)
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(600)
         profile_html=page.content()
     except Exception as e:
-        log("PAPPERS_BROWSER_FAIL "+type(e).__name__+" "+profile)
-        r=get(profile)
-        if not r: return []
-        profile_html=r.text
+        log("PAPPERS_BROWSER_FAIL "+type(e).__name__)
+        return []
     soup=BeautifulSoup(profile_html[:3000000],"html.parser")
     text=soup.get_text(" ",strip=True)
+    if any(x in norm(text[:2500]) for x in ("verification de securite en cours","un instant","checking your browser","access denied")):
+        log("PAPPERS_CHALLENGE "+digits(row.get("SIREN")))
+        return []
     aliases=[]
-    title=soup.title.get_text(" ",strip=True) if soup.title else ""
-    if title:
-        aliases.append(re.sub(r"^Société\s+","",title.split(":")[0],flags=re.I))
-    for node in soup.select("h1, h2, [class*=commercial], [class*=enseigne]"):
-        value=node.get_text(" ",strip=True)
-        if value and len(value)<100:
-            aliases.append(value)
-    for pattern in (r"Nom commercial\s*:?\s*([A-Z0-9À-ÿ &'’.-]{3,90})", r"Enseigne\s*:?\s*([A-Z0-9À-ÿ &'’.-]{3,90})"):
-        aliases.extend(re.findall(pattern,text,re.I))
+    h1=soup.find("h1")
+    h1text=h1.get_text(" ",strip=True) if h1 else ""
+    for value in (h1text, soup.title.get_text(" ",strip=True) if soup.title else ""):
+        match=re.search(r"\(([^()]{3,80})\)",value)
+        if match: aliases.append(match.group(1))
+    match=re.search(r"Nom commercial\s*:?\s*([A-Z0-9À-ÿ &'’.-]{3,60}?)(?:\s+\d+\s+établissement|\s+Carte|\s+Dirigeants|\s+Date de création|$)",text,re.I)
+    if match: aliases.append(match.group(1))
     cleaned=[]
     legal=norm(row.get("Bedrijfsnaam",""))
+    junk={"informations juridiques","activite","etablissements","dirigeants et representants","les tricolores","un instant","www pappers fr"}
     for value in aliases:
         value=re.sub(r"\s+"," ",value).strip(" -:|")
         nv=norm(value)
-        if nv and nv!=legal and len(nv)>3 and value not in cleaned:
+        if nv and nv not in junk and nv!=legal and len(nv)>3 and value not in cleaned:
             cleaned.append(value)
     row["_aliases"]=cleaned
     log("PAPPERS_PROFILE "+digits(row.get("SIREN"))+" aliases="+str(cleaned[:5]))
@@ -198,10 +198,10 @@ def discover(row, page):
     name=str(row.get("Bedrijfsnaam","")).strip()
     city=str(row.get("Gemeente","")).strip()
     siren=digits(row.get("SIREN"))
-    qs=[f'"{name}" "{city}" agence immobilière', f'"{name}" "{city}" contact']
+    qs=[f'"{name}" "{city}" agence immobilière', f'"{name}" "{city}" contact',
+        f'"{siren}" "{city}" immobilier contact', f'site:pappers.fr/entreprise/ "{siren}"']
     for alias in aliases[:3]:
         qs.append(f'"{alias}" "{city}" immobilier contact')
-    qs.append(f'"{name}" "{siren}" immobilier')
     for q in qs:
         out.extend(browser_search(page,q))
         time.sleep(.5)
