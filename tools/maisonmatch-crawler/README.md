@@ -37,7 +37,7 @@ Do not put credentials, cookies, tokens, or private account URLs in workflow inp
 
 ## Output
 - `properties.jsonl`: one normalized record per listing URL.
-- `properties.csv`: spreadsheet-friendly projection.
+- `properties.csv`: spreadsheet-friendly projection, including boolean amenity columns and a normalized `features` list.\n\nAmenity values are best-effort signals: `true` means the feature was found in the page data/text; `false` means it was not detected, not necessarily that the property lacks it.
 - `sources_report.json`: per-domain fetched/blocked/error counters and last status.
 
 The first version deliberately keeps source provenance and does not merge possible duplicates. Deduplication should be a separate, auditable step after source extraction quality is measured.
@@ -45,7 +45,7 @@ The first version deliberately keeps source provenance and does not merge possib
 ## Current extraction
 - JSON-LD `Product`, `RealEstateListing`, `Residence`, `SingleFamilyResidence`, `Apartment`, `House` and nested graph objects.
 - Open Graph and standard metadata.
-- Conservative HTML fallback for title, description, price and image.
+- Conservative HTML fallback for title, description, price and image (images are optional and never block a record).\n- Amenity detection from structured `amenityFeature` data and listing text, including swimming pool, garden, terrace, balcony, garage, parking, fireplace and air conditioning. French, Dutch and English terms are recognized.
 - Listing URL discovery from same-domain anchors; pagination and listing pages are bounded by `--max-pages`.
 
 Dynamic pages are rendered with Playwright. If a site blocks or disallows automation, the crawler stops for that domain.
