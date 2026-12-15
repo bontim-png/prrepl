@@ -22,6 +22,9 @@ from playwright.async_api import async_playwright, TimeoutError as PlaywrightTim
 UA = "MaisonMatchResearchBot/0.1 (+contact: replace-with-your-contact-email)"
 PROPERTY_HINTS = re.compile(r"(annonce|bien[-_ ]immobilier|immobilier|maison|appartement|villa|terrain|vente|achat|property|listing)", re.I)
 PRICE_RE = re.compile(r"(?:€|EUR)\s?([\d\s.,]+)|([\d\s.,]+)\s?(?:€|EUR)", re.I)
+ROOMS_RE = re.compile(r"(\d{1,2})\s*(?:pièces?|pieces?|rooms?|kamers?)", re.I)
+BEDROOMS_RE = re.compile(r"(\d{1,2})\s*(?:chambres?|bedrooms?|slaapkamers?)", re.I)
+BATHROOMS_RE = re.compile(r"(\d{1,2})\s*(?:salles?\s+de\s+bain|bathrooms?|badkamers?)", re.I)
 AREA_RE = re.compile(r"(\d[\d\s.,]*)\s?m[²2]", re.I)
 CSV_FIELDS = ["source_domain","listing_url","title","price_eur","property_type","description","living_area_m2","land_area_m2","rooms","bedrooms","bathrooms","city","postal_code","swimming_pool","garden","terrace","balcony","garage","parking","fireplace","air_conditioning","features","image_urls","published_at","scraped_at","extraction_method"]
 
@@ -123,8 +126,9 @@ def extract_listing(page_url, html, source_domain):
     if price is None:
         meta_price = soup.select_one('meta[property="product:price:amount"],meta[property="og:price:amount"],meta[itemprop="price"]')
         price = normalize_price(meta_price.get("content") or meta_price.get("value")) if meta_price else None
+    body_text = clean_text(soup.get_text(" ", strip=True))
     if price is None:
-        match = PRICE_RE.search(title + " " + description[:700])
+        match = PRICE_RE.search(title + " " + description + " " + body_text[:12000])
         if match:
             price = normalize_price(match.group(1) or match.group(2))
 
@@ -143,7 +147,8 @@ def extract_listing(page_url, html, source_domain):
     if og_image and og_image.get("content"):
         image_urls.append(urljoin(page_url, og_image["content"]))
 
-    text = title + " " + description
+    text = title + " " + description + " " + body_text[:12000]
+    features = extract_features(item, text)
     area_matches = AREA_RE.findall(text)
     area = None
     if area_matches:
@@ -160,8 +165,15 @@ def extract_listing(page_url, html, source_domain):
     if isinstance(type_value, list):
         type_value = ",".join(type_value)
 
-    # A page is treated as a listing only with more than a generic page title signal.
-    is_listing = bool(chosen) or (bool(title) and bool(price) and bool(PROPERTY_HINTS.search(page_url + " " + title)))
+    # Do not require listing-specific URL slugs: many agencies use numeric IDs.
+    real_estate_markers = re.findall(
+        r"\b(maison|maisonnette|villa|appartement|terrain|propriété|property|house|apartment|land|woning|huis|immobilier|à vendre|for sale|te koop|m²|m2|chambres?|bedrooms?|slaapkamers?)\b",
+        text, re.I
+    )
+    is_listing = bool(chosen) or (
+        bool(title) and bool(price) and
+        (bool(PROPERTY_HINTS.search(page_url + " " + title)) or len(real_estate_markers) >= 2)
+    )
     if not is_listing:
         return None
 
@@ -174,10 +186,20 @@ def extract_listing(page_url, html, source_domain):
         "description": description[:3000],
         "living_area_m2": area,
         "land_area_m2": None,
-        "rooms": None,
-        "bedrooms": None,
+        "rooms": int(ROOMS_RE.search(text).group(1)) if ROOMS_RE.search(text) else None,
+        "bedrooms": int(BEDROOMS_RE.search(text).group(1)) if BEDROOMS_RE.search(text) else None,
+        "bathrooms": int(BATHROOMS_RE.search(text).group(1)) if BATHROOMS_RE.search(text) else None,
         "city": city,
         "postal_code": postal,
+        "swimming_pool": "swimming_pool" in features,
+        "garden": "garden" in features,
+        "terrace": "terrace" in features,
+        "balcony": "balcony" in features,
+        "garage": "garage" in features,
+        "parking": "parking" in features,
+        "fireplace": "fireplace" in features,
+        "air_conditioning": "air_conditioning" in features,
+        "features": features,
         "image_urls": list(dict.fromkeys(image_urls))[:20],
         "published_at": clean_text(item.get("datePosted") or item.get("datePublished")),
         "scraped_at": now_iso(),
@@ -188,7 +210,7 @@ class SiteState:
     def __init__(self):
         self.robots = {}
         self.last_request = defaultdict(float)
-        self.report = defaultdict(lambda: {"visited":0,"listings":0,"robots_denied":0,"http_errors":0,"timeouts":0,"status":"not_started","notes":[]})
+        self.report = defaultdict(lambda: {"visited":0,"listings":0,"robots_denied":0,"http_errors":0,"timeouts":0,"status":"not_started","notes":[],"pages":[]})
 
     async def allowed(self, url):
         parsed = urlparse(url)
@@ -266,7 +288,10 @@ async def main_async(args):
                     pass
                 html = await page.content()
                 report["visited"] += 1
+                page_soup = BeautifulSoup(html, "html.parser")
+                page_title = clean_text(page_soup.title.get_text(" ", strip=True) if page_soup.title else "")
                 listing = extract_listing(url, html, domain)
+                report["pages"].append({"url":url,"title":page_title[:180],"listing_detected":bool(listing)})
                 if listing:
                     listings[url] = listing
                     report["listings"] += 1
@@ -281,7 +306,12 @@ async def main_async(args):
                         if p2.netloc.lower() != domain or href in queued or href in seen:
                             continue
                         label = clean_text(a.get_text(" ",strip=True))
-                        if PROPERTY_HINTS.search(href + " " + label):
+                        path_parts = [part for part in p2.path.split("/") if part]
+                        has_listing_hint = bool(PROPERTY_HINTS.search(href + " " + label))
+                        detail_like = len(path_parts) >= 2 and not any(
+                            token in p2.path.lower() for token in ("/contact", "/about", "/legal", "/privacy", "/login", "/account")
+                        )
+                        if has_listing_hint or detail_like:
                             links.append(href)
                     for link in links[:args.links_per_page]:
                         if len(queued) < args.max_pages * 3:
