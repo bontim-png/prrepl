@@ -55,6 +55,23 @@ class ExtractionTests(unittest.TestCase):
         self.assertTrue(row["garden"])
         self.assertTrue(row["terrace"])
 
+
+    def test_detects_listing_with_numeric_url_and_body_price(self):
+        html = """
+        <html><head><title>Maison en pierre à vendre</title></head>
+        <body><h1>Maison en pierre</h1>
+        <p>Prix : 289 000 €</p><p>Surface 145 m2, 4 chambres, 2 salles de bain.</p>
+        <p>Grande piscine, jardin et terrasse.</p></body></html>
+        """
+        row = crawler.extract_listing("https://agency.example/fr/123456", html, "agency.example")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["price_eur"], 289000)
+        self.assertEqual(row["bedrooms"], 4)
+        self.assertEqual(row["bathrooms"], 2)
+        self.assertTrue(row["swimming_pool"])
+        self.assertTrue(row["garden"])
+        self.assertTrue(row["terrace"])
+
     def test_price_normalization(self):
         self.assertEqual(crawler.normalize_price("219 000 €"), 219000)
         self.assertIsNone(crawler.normalize_price("nous consulter"))
