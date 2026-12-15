@@ -1,0 +1,31 @@
+name: MaisonMatch crawler checks
+
+on:
+  pull_request:
+    paths:
+      - "tools/maisonmatch-crawler/**"
+      - ".github/workflows/maisonmatch-crawler-*.yml"
+  push:
+    branches:
+      - "feature/maisonmatch-public-property-crawler"
+    paths:
+      - "tools/maisonmatch-crawler/**"
+      - ".github/workflows/maisonmatch-crawler-*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r tools/maisonmatch-crawler/requirements.txt
+      - name: Compile
+        run: python -m py_compile tools/maisonmatch-crawler/crawler.py tools/maisonmatch-crawler/test_crawler.py
+      - name: Unit tests
+        run: python -m unittest discover -s tools/maisonmatch-crawler -p "test_*.py" -v
