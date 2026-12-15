@@ -1,0 +1,29 @@
+name: MaisonMatch top 6 access audit
+on:
+  push:
+    branches:
+      - "feature/maisonmatch-public-property-crawler"
+    paths:
+      - "tools/maisonmatch-crawler/top6_access_audit.py"
+      - ".github/workflows/maisonmatch-top6-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Audit robots and terms only
+        run: |
+          python -m py_compile tools/maisonmatch-crawler/top6_access_audit.py
+          python tools/maisonmatch-crawler/top6_access_audit.py | tee top6-access-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maisonmatch-top6-access-report
+          path: top6-access-report.json
+          retention-days: 14
