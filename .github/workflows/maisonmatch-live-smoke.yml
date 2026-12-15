@@ -1,0 +1,51 @@
+name: MaisonMatch live source smoke test
+
+on:
+  push:
+    branches:
+      - "feature/maisonmatch-public-property-crawler"
+    paths:
+      - ".github/workflows/maisonmatch-live-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/maisonmatch-crawler/requirements.txt
+      - name: Install crawler
+        run: |
+          pip install -r tools/maisonmatch-crawler/requirements.txt
+          playwright install --with-deps chromium
+      - name: Compile and unit test
+        run: |
+          python -m py_compile tools/maisonmatch-crawler/crawler.py
+          python -m unittest discover -s tools/maisonmatch-crawler -p "test_*.py" -v
+      - name: Prepare public source pilot URLs
+        run: |
+          mkdir -p output
+          cat > output/smoke_urls.txt <<'EOF'
+          https://www.french-property.com/properties-for-sale?agency=1663
+          https://www.immo46.com/en/
+          https://chrisimmo.fr/en
+          EOF
+      - name: Crawl up to three permitted public pages
+        run: |
+          python tools/maisonmatch-crawler/crawler.py --url-file output/smoke_urls.txt --max-pages 3 --output-dir output --delay 4
+      - name: Upload source test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maisonmatch-live-smoke-results
+          path: output/
+          if-no-files-found: warn
+          retention-days: 14
