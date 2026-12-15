@@ -49,3 +49,15 @@ The first version deliberately keeps source provenance and does not merge possib
 - Listing URL discovery from same-domain anchors; pagination and listing pages are bounded by `--max-pages`.
 
 Dynamic pages are rendered with Playwright. If a site blocks or disallows automation, the crawler stops for that domain.
+
+
+## Licensed listings API import (Stream Estate)
+
+For a large, deduplicated feed of active French listings, use the documented Stream Estate API rather than collecting the six portals independently. The provider documents POST /properties at https://api-v2.stream.estate/properties, authenticated with X-API-KEY, cursor pagination (up to 100 records per page), and property/transaction/date filters.
+
+1. Create a provider account and confirm the licence permits MaisonMatch's intended storage, display and onward use.
+2. Add the API key as the GitHub Actions secret `STREAM_ESTATE_API_KEY` or set it in the local environment.
+3. Run:
+   `STREAM_ESTATE_API_KEY=... python tools/maisonmatch-crawler/stream_estate_import.py --max-pages 10 --size 100 --output-dir output`
+
+The importer writes `properties.jsonl`, `properties.csv`, and `import_report.json`. It defaults to houses, apartments, land and other sale properties. It stops safely if a subsequent-page cursor is not present in the API response. The importer does not claim that the six named portals' individual terms authorize scraping; the API provider's licence controls use of its feed.
