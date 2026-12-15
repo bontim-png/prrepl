@@ -26,6 +26,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r tools/maisonmatch-crawler/requirements.txt
       - name: Compile
-        run: python -m py_compile tools/maisonmatch-crawler/crawler.py tools/maisonmatch-crawler/stream_estate_import.py tools/maisonmatch-crawler/test_crawler.py tools/maisonmatch-crawler/test_stream_estate_import.py
+        run: python -m py_compile tools/maisonmatch-crawler/crawler.py tools/maisonmatch-crawler/test_crawler.py
       - name: Unit tests
         run: python -m unittest discover -s tools/maisonmatch-crawler -p "test_*.py" -v
