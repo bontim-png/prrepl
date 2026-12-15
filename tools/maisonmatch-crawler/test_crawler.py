@@ -31,6 +31,30 @@ class ExtractionTests(unittest.TestCase):
         row = crawler.extract_listing("https://agency.example/contact", html, "agency.example")
         self.assertIsNone(row)
 
+
+    def test_extracts_multilingual_amenities(self):
+        html = """
+        <html><head><title>Villa avec piscine</title></head>
+        <body><p>Maison avec piscine privée, grand jardin et terrasse.</p></body></html>
+        """
+        row = crawler.extract_listing("https://agency.example/annonce/villa-2", html, "agency.example")
+        self.assertIsNotNone(row)
+        self.assertTrue(row["swimming_pool"])
+        self.assertTrue(row["garden"])
+        self.assertTrue(row["terrace"])
+        self.assertIn("swimming_pool", row["features"])
+
+    def test_dutch_amenity_terms(self):
+        html = """
+        <html><head><title>Woning te koop</title></head>
+        <body><p>Zwembad, tuin en terras aanwezig.</p><p>Prijs: 325 000 €</p></body></html>
+        """
+        row = crawler.extract_listing("https://agency.example/annonce/woning-3", html, "agency.example")
+        self.assertIsNotNone(row)
+        self.assertTrue(row["swimming_pool"])
+        self.assertTrue(row["garden"])
+        self.assertTrue(row["terrace"])
+
     def test_price_normalization(self):
         self.assertEqual(crawler.normalize_price("219 000 €"), 219000)
         self.assertIsNone(crawler.normalize_price("nous consulter"))
