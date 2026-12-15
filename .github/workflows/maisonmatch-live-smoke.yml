@@ -5,7 +5,8 @@ on:
     branches:
       - "feature/maisonmatch-public-property-crawler"
     paths:
-      - ".github/workflows/maisonmatch-live-smoke.yml"\n      - "tools/maisonmatch-crawler/**"
+      - ".github/workflows/maisonmatch-live-smoke.yml"
+      - "tools/maisonmatch-crawler/**"
   workflow_dispatch:
 
 permissions:
