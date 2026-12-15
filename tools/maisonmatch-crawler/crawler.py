@@ -23,7 +23,7 @@ UA = "MaisonMatchResearchBot/0.1 (+contact: replace-with-your-contact-email)"
 PROPERTY_HINTS = re.compile(r"(annonce|bien[-_ ]immobilier|immobilier|maison|appartement|villa|terrain|vente|achat|property|listing)", re.I)
 PRICE_RE = re.compile(r"(?:€|EUR)\s?([\d\s.,]+)|([\d\s.,]+)\s?(?:€|EUR)", re.I)
 AREA_RE = re.compile(r"(\d[\d\s.,]*)\s?m[²2]", re.I)
-CSV_FIELDS = ["source_domain","listing_url","title","price_eur","property_type","description","living_area_m2","land_area_m2","rooms","bedrooms","city","postal_code","image_urls","published_at","scraped_at","extraction_method"]
+CSV_FIELDS = ["source_domain","listing_url","title","price_eur","property_type","description","living_area_m2","land_area_m2","rooms","bedrooms","bathrooms","city","postal_code","swimming_pool","garden","terrace","balcony","garage","parking","fireplace","air_conditioning","features","image_urls","published_at","scraped_at","extraction_method"]
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
@@ -59,6 +59,36 @@ def normalize_price(value):
         return number if number > 0 else None
     except ValueError:
         return None
+
+FEATURE_PATTERNS = {
+    "swimming_pool": re.compile(r"\\b(piscine\\w*|pool\\b|zwembad\\w*|swimming\\s+pool)\\b", re.I),
+    "garden": re.compile(r"\\b(jardin\\w*|garden\\w*|tuin\\w*)\\b", re.I),
+    "terrace": re.compile(r"\\b(terrasse\\w*|terrace\\w*|terras\\w*)\\b", re.I),
+    "balcony": re.compile(r"\\b(balcon\\w*|balcony|balkon\\w*)\\b", re.I),
+    "garage": re.compile(r"\\b(garage\\w*)\\b", re.I),
+    "parking": re.compile(r"\\b(parking|stationnement|car\\s+park|parkeerplaats)\\b", re.I),
+    "fireplace": re.compile(r"\\b(cheminée|fireplace|open haard)\\b", re.I),
+    "air_conditioning": re.compile(r"\\b(climatisation|air[- ]conditioning|airco)\\b", re.I),
+}
+
+def flatten_features(value):
+    parts = []
+    if isinstance(value, str):
+        parts.append(value)
+    elif isinstance(value, dict):
+        for key in ("name", "value", "description"):
+            if value.get(key):
+                parts.extend(flatten_features(value[key]))
+    elif isinstance(value, list):
+        for entry in value:
+            parts.extend(flatten_features(entry))
+    return parts
+
+def extract_features(item, text):
+    structured = " ".join(flatten_features(item.get("amenityFeature", [])))
+    haystack = (structured + " " + text).lower()
+    found = [name for name, pattern in FEATURE_PATTERNS.items() if pattern.search(haystack)]
+    return found
 
 def extract_listing(page_url, html, source_domain):
     soup = BeautifulSoup(html, "html.parser")
