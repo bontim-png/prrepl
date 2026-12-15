@@ -40,7 +40,7 @@ jobs:
           EOF
       - name: Crawl up to three permitted public pages
         run: |
-          python tools/maisonmatch-crawler/crawler.py --url-file output/smoke_urls.txt --max-pages 3 --output-dir output --delay 4
+          python tools/maisonmatch-crawler/crawler.py --url-file output/smoke_urls.txt --max-pages 20 --output-dir output --delay 4 --follow-links --links-per-page 8
       - name: Upload source test report
         if: always()
         uses: actions/upload-artifact@v4
