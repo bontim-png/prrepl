@@ -35,7 +35,6 @@ jobs:
           https://www.french-property.com/properties-for-sale?agency=1663
           https://www.immo46.com/en/
           https://chrisimmo.fr/en
-          https://www.green-acres.fr/fr
           EOF
       - name: Crawl up to three permitted public pages
         run: |
