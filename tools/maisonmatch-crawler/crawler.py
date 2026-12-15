@@ -61,14 +61,14 @@ def normalize_price(value):
         return None
 
 FEATURE_PATTERNS = {
-    "swimming_pool": re.compile(r"\\b(piscine\\w*|pool\\b|zwembad\\w*|swimming\\s+pool)\\b", re.I),
-    "garden": re.compile(r"\\b(jardin\\w*|garden\\w*|tuin\\w*)\\b", re.I),
-    "terrace": re.compile(r"\\b(terrasse\\w*|terrace\\w*|terras\\w*)\\b", re.I),
-    "balcony": re.compile(r"\\b(balcon\\w*|balcony|balkon\\w*)\\b", re.I),
-    "garage": re.compile(r"\\b(garage\\w*)\\b", re.I),
-    "parking": re.compile(r"\\b(parking|stationnement|car\\s+park|parkeerplaats)\\b", re.I),
-    "fireplace": re.compile(r"\\b(cheminée|fireplace|open haard)\\b", re.I),
-    "air_conditioning": re.compile(r"\\b(climatisation|air[- ]conditioning|airco)\\b", re.I),
+    "swimming_pool": re.compile(r"\b(piscine\w*|pool\b|zwembad\w*|swimming\s+pool)\b", re.I),
+    "garden": re.compile(r"\b(jardin\w*|garden\w*|tuin\w*)\b", re.I),
+    "terrace": re.compile(r"\b(terrasse\w*|terrace\w*|terras\w*)\b", re.I),
+    "balcony": re.compile(r"\b(balcon\w*|balcony|balkon\w*)\b", re.I),
+    "garage": re.compile(r"\b(garage\w*)\b", re.I),
+    "parking": re.compile(r"\b(parking|stationnement|car\s+park|parkeerplaats)\b", re.I),
+    "fireplace": re.compile(r"\b(cheminée|fireplace|open haard)\b", re.I),
+    "air_conditioning": re.compile(r"\b(climatisation|air[- ]conditioning|airco)\b", re.I),
 }
 
 def flatten_features(value):
