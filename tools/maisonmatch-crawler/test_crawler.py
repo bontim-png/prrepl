@@ -35,7 +35,7 @@ class ExtractionTests(unittest.TestCase):
     def test_extracts_multilingual_amenities(self):
         html = """
         <html><head><title>Villa avec piscine</title></head>
-        <body><p>Maison avec piscine privée, grand jardin et terrasse.</p></body></html>
+        <body><p>Maison avec piscine privée, grand jardin et terrasse. Prix : 225 000 €</p></body></html>
         """
         row = crawler.extract_listing("https://agency.example/annonce/villa-2", html, "agency.example")
         self.assertIsNotNone(row)
