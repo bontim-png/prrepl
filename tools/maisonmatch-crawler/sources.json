@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "note": "Research registry only. A source is not enabled for automated crawling until its terms and robots rules have been reviewed. Provide a real permitted search-results URL at runtime.",
+  "sources": [
+    {
+      "name": "Leboncoin",
+      "home": "https://www.leboncoin.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "SeLoger",
+      "home": "https://www.seloger.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Bien'ici",
+      "home": "https://www.bienici.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "PAP",
+      "home": "https://www.pap.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Logic-Immo",
+      "home": "https://www.logic-immo.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Figaro Immobilier",
+      "home": "https://immobilier.lefigaro.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "ParuVendu",
+      "home": "https://www.paruvendu.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Superimmo",
+      "home": "https://www.superimmo.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Green-Acres",
+      "home": "https://www.green-acres.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "French Property",
+      "home": "https://www.french-property.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Leggett Immobilier",
+      "home": "https://www.leggett-immo.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Properstar",
+      "home": "https://www.properstar.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Belles Demeures",
+      "home": "https://www.bellesdemeures.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Immobilier.notaires",
+      "home": "https://www.immobilier.notaires.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Orpi",
+      "home": "https://www.orpi.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Century 21",
+      "home": "https://www.century21.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "iad France",
+      "home": "https://www.iadfrance.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Safti",
+      "home": "https://www.safti.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Capifrance",
+      "home": "https://www.capifrance.fr",
+      "status": "research",
+      "automated_access_reviewed": false
+    },
+    {
+      "name": "Laforêt",
+      "home": "https://www.laforet.com",
+      "status": "research",
+      "automated_access_reviewed": false
+    }
+  ]
+}

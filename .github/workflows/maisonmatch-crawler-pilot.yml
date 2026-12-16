@@ -1,0 +1,64 @@
+name: MaisonMatch public crawler pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_urls:
+        description: "Permitted public search-result URLs, one per line"
+        required: true
+        type: string
+      max_pages:
+        description: "Maximum pages across this pilot"
+        required: false
+        default: "30"
+        type: string
+      follow_links:
+        description: "Discover same-domain listing links"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maisonmatch-crawler-pilot
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/maisonmatch-crawler/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tools/maisonmatch-crawler/requirements.txt
+          playwright install --with-deps chromium
+      - name: Compile crawler
+        run: python -m py_compile tools/maisonmatch-crawler/crawler.py
+      - name: Prepare URL list
+        env:
+          START_URLS: ${{ inputs.start_urls }}
+        run: |
+          mkdir -p output
+          printf '%s\n' "$START_URLS" | sed '/^[[:space:]]*$/d' > output/start_urls.txt
+      - name: Run crawler
+        run: |
+          ARGS=(--url-file output/start_urls.txt --max-pages "${{ inputs.max_pages }}" --output-dir output --delay 3)
+          if [ "${{ inputs.follow_links }}" = "true" ]; then ARGS+=(--follow-links); fi
+          python tools/maisonmatch-crawler/crawler.py "${ARGS[@]}"
+      - name: Upload crawl results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maisonmatch-crawler-results
+          path: output/
+          if-no-files-found: warn
+          retention-days: 14
