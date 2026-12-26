@@ -3,6 +3,17 @@
     "Bron": "ladresse_tournon",
     "Plaats": "Onbekend",
     "Nieuw?": "Nee",
+    "Prijs": "171 000 €",
+    "m2 Binnen": "N/A",
+    "m2 Buiten": "N/A",
+    "Slaapkamers": "N/A",
+    "URL": "https://www.ladresse.com/annonce/achat/maison/blois-41000/14740046",
+    "Foto": "https://admin.exceladresse.com/office7/ladresseAc3-387D/catalog/images/pr_p/1/4/7/4/0/0/4/6/14740046a.jpg?version=1798225166"
+  },
+  {
+    "Bron": "ladresse_tournon",
+    "Plaats": "Onbekend",
+    "Nieuw?": "Nee",
     "Prijs": "235 000 €",
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
@@ -75,17 +86,6 @@
     "Slaapkamers": "N/A",
     "URL": "https://www.ladresse.com/annonce/achat/maison/chatelaillon-plage-17340/14739553",
     "Foto": "https://admin.exceladresse.com/office21/ladresseAc3-356/catalog/images/pr_p/1/4/7/3/9/5/5/3/14739553a.jpg?version=1798040351"
-  },
-  {
-    "Bron": "ladresse_tournon",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "650 000 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://www.ladresse.com/annonce/achat/appartement/cannes-06150/14739484",
-    "Foto": "https://admin.exceladresse.com/office7/ladresseAc3-453/catalog/images/pr_p/1/4/7/3/9/4/8/4/14739484a.jpg?version=1798036668"
   },
   {
     "Bron": "ladresse_tournon",
@@ -337,6 +337,28 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
+    "URL": "https://www.human-immobilier.fr/annonce-achat-maison-fontenay-le-comte_605-306",
+    "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
+  },
+  {
+    "Bron": "human",
+    "Plaats": "Onbekend",
+    "Nieuw?": "Nee",
+    "Prijs": "250 000 €",
+    "m2 Binnen": "N/A",
+    "m2 Buiten": "N/A",
+    "Slaapkamers": "N/A",
+    "URL": "https://www.human-immobilier.fr/annonce-achat-maison-fontenay-le-comte_605-306",
+    "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
+  },
+  {
+    "Bron": "human",
+    "Plaats": "Onbekend",
+    "Nieuw?": "Nee",
+    "Prijs": "N/A",
+    "m2 Binnen": "N/A",
+    "m2 Buiten": "N/A",
+    "Slaapkamers": "N/A",
     "URL": "https://www.human-immobilier.fr/annonce-achat-maison-st-avertin_150-2966",
     "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
   },
@@ -415,28 +437,6 @@
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
     "URL": "https://www.human-immobilier.fr/annonce-achat-maison-st-quentin-de-chalais_539-641",
-    "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
-  },
-  {
-    "Bron": "human",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "54 800 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://www.human-immobilier.fr/annonce-achat-maison-st-quentin-de-chalais_539-641",
-    "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
-  },
-  {
-    "Bron": "human",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "N/A",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://www.human-immobilier.fr/annonce-achat-maison-santec_215-4333",
     "Foto": "https://www.human-immobilier.fr/content/images/layout/logo/HumanImmobilier.svg"
   },
   {
@@ -2090,116 +2090,6 @@
     "Foto": "https://img.netty.immo/product/company53706zgl/VM18114/maison-traditionnelle-4-pieces-villereal-47210-1795707299-VM18114_90_l.jpg"
   },
   {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/investissement/lafrancaise-82130/1008003",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/8003/0/bien_teaser?v=3b2ec8ca"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/agen-47000/1008002",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/8002/0/bien_teaser?v=8553f52e"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "000 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/sos-47170/1007986",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7986/0/bien_teaser?v=902efd8e"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "000 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/bruch-47130/1007985",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7985/0/bien_teaser?v=96a1b133"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/appartement/agen-47000/1007982",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7982/0/bien_teaser?v=e5c4aee4"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/estillac-47310/1007978",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7978/0/bien_teaser?v=c31c1143"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/lauzun-47410/1007964",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7964/1/bien_teaser?v=3b1f6c92"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "000 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/madaillan-47360/1007959",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7959/0/bien_teaser?v=812a54c6"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "500 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/meauzac-82290/1007957",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7957/0/bien_teaser?v=5213a4ae"
-  },
-  {
-    "Bron": "ledil",
-    "Plaats": "Onbekend",
-    "Nieuw?": "Nee",
-    "Prijs": "000 €",
-    "m2 Binnen": "N/A",
-    "m2 Buiten": "N/A",
-    "Slaapkamers": "N/A",
-    "URL": "https://ledil.immo/bien/maison/monbalen-47340/1007950",
-    "Foto": "https://partenaires.ledil.immo/media/public/bien/7950/0/bien_teaser?v=eb927a3e"
-  },
-  {
     "Bron": "charles_loftie",
     "Plaats": "Onbekend",
     "Nieuw?": "Nee",
@@ -2218,8 +2108,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-maison-t8-sainte-luce-97228-0ab8b09f-5f9b-4429-b41c-9ffb268bdc73/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-maison-t4-clamart-92140-b88980c6-12e1-4beb-9eb6-22d067110375/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2229,8 +2119,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t4-la-seyne-sur-mer-83500-052524b3-d20e-405c-89eb-db1c50a2eebc/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-soisy-sous-montmorency-95230-574c5682-a07c-47db-9e7a-18f951994a0a/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2240,8 +2130,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-lyon-7-69007-921348e9-6afe-4523-9d6e-d6f9380c4c67/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-terrain-champigny-sur-marne-94500-5ace2cca-fd73-4e03-a583-2fc09b0e1e31/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2251,8 +2141,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t1-paris-14-75014-4d777f9e-8f7c-47b0-a8a2-0c93898ce5af/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-terrain-bry-sur-marne-94360-77e970f9-f4b6-4376-8d04-5b9d87579a68/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2262,8 +2152,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-paris-14-75014-fa697bda-901e-4159-bfa7-ef0cdb593575/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-chennevieres-sur-marne-94430-34c9c793-c6ff-4282-ba3c-966af2e5cdef/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2273,8 +2163,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t4-paris-14-75014-87c4d456-f2f8-41ea-bed0-9275dddbc928/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-stationnement-champigny-sur-marne-94500-d97e98b5-91f6-453f-a366-d962457951b3/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2284,8 +2174,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-paris-14-75014-0b83c80d-a296-43dc-a347-1216fe6a3f79/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-bry-sur-marne-94360-bef6bbbf-d032-406f-9f3f-c893581e9193/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2295,8 +2185,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t2-paris-11-75011-9ca02699-b5fe-4ea4-8323-8f0ee43ded46/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-maison-t3-saint-maur-des-fosses-94100-f43cf748-1972-4d3b-b628-9835ec63d3dd/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2306,8 +2196,8 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t3-saint-laurent-d-agny-69440-a7b9df0e-5572-4b7f-9d97-64ef26361257/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-maison-t7-champigny-sur-marne-94500-6896b1d8-225c-4c06-a6d1-bdc6ef85dcc3/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   },
   {
     "Bron": "orpi",
@@ -2317,7 +2207,7 @@
     "m2 Binnen": "N/A",
     "m2 Buiten": "N/A",
     "Slaapkamers": "N/A",
-    "URL": "https://www.orpi.com/annonce-vente-appartement-t4-dijon-21000-ed14a453-7c6c-4be9-ba84-224871b48e30/",
-    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/0ab8b09f-5f9b-4429-b41c-9ffb268bdc73--dd675b91-5066-479b-9486-1525acbe081e.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=29b663d00df7093367d40d8d26623fc602afddfb"
+    "URL": "https://www.orpi.com/annonce-vente-maison-t5-champigny-sur-marne-94500-e6cba104-8988-47f4-866a-2855fd014d34/",
+    "Foto": "https://cutjhqvjma.cloudimg.io/_prod_/sweepbright-s3/b88980c6-12e1-4beb-9eb6-22d067110375--4d40bc7f-5167-455c-8dc0-2810569e1f10.jpg?p=estate-result-item&ci_url_encoded=1&ci_sign=bebb247d79e28517816a0e6d2a2098d8173a8ea8"
   }
 ]
